@@ -109,6 +109,7 @@ describe 'osl-docker::default' do
       it { expect(chef_run).to_not add_osl_shell_environment('DOCKER_TLS_VERIFY') }
       it { expect(chef_run).to_not add_osl_shell_environment('DOCKER_CERT_PATH') }
       it { expect(chef_run).to_not add_osl_shell_environment('DOCKER_HOST') }
+      it { expect(chef_run).to remove_osl_shell_environment('DOCKER_HOST') }
 
       it do
         expect(chef_run).to create_docker_service('default').with(

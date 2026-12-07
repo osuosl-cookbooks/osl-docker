@@ -141,6 +141,10 @@ if node['osl-docker']['host'] # use if instead of not_if to fix nil value valida
   osl_shell_environment 'DOCKER_HOST' do
     value node['osl-docker']['host']
   end
+else
+  osl_shell_environment 'DOCKER_HOST' do
+    action :remove
+  end
 end
 
 osl_shell_environment 'DOCKER_TLS_VERIFY' do

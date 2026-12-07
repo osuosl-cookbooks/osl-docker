@@ -42,6 +42,11 @@ If you wish to have have docker to listen on TCP instead of a socket, you can do
 node['osl-docker']['service']['host'] = 'tcp://0.0.0.0:2375'
 ```
 
+A TCP listener is plain text with no authentication, so anyone who reaches the port controls the host. Set it only
+behind a firewall rule or with TLS (below). The `osl-docker::ibmz_ci` recipe listens on the unix socket only and
+opens no firewall rule for 2375 or 2376; it also removes any `DOCKER_HOST` export left in `/etc/profile.d` by an
+older run. When ``node['osl-docker']['host']`` is unset, the default recipe removes that file.
+
 TLS
 ---
 

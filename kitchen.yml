@@ -137,8 +137,6 @@ suites:
         - default
         - ibmz-ci
         - selinux
-      inputs:
-        docker_env: 'DOCKER_HOST="tcp://0.0.0.0:2375"'
   - name: workstation
     run_list:
       - recipe[osl-docker::workstation]

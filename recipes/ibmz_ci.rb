@@ -16,9 +16,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 node.default['osl-docker']['prune']['volume_filter'] = %w(label!=preserve=true)
-node.override['osl-docker']['host'] = 'tcp://0.0.0.0:2375'
 
 include_recipe 'osl-docker::default'
+
+# The daemon only listens on the unix socket, so no source may reach 2375/2376
+edit_resource!(:osl_firewall_docker, 'osl-docker') do
+  allowed_ipv4 []
+  allowed_ipv6 []
+  osl_only false
+end
 
 # docker_volume resource does not have support for labels
 execute 'docker volume create --label preserve=true ccache' do
