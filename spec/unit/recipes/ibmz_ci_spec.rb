@@ -18,9 +18,17 @@ describe 'osl-docker::ibmz_ci' do
       end
       it do
         expect(chef_run).to create_docker_service('default').with(
-          host: ['unix:///var/run/docker.sock', 'tcp://0.0.0.0:2375']
+          host: ['unix:///var/run/docker.sock']
         )
       end
+      it do
+        expect(chef_run).to accept_osl_firewall_docker('osl-docker').with(
+          allowed_ipv4: [],
+          allowed_ipv6: [],
+          osl_only: false
+        )
+      end
+      it { expect(chef_run).to remove_osl_shell_environment('DOCKER_HOST') }
       it do
         expect(chef_run).to create_cron('docker_prune_volumes')
           .with(

@@ -1,6 +1,15 @@
 control 'ibmz-ci' do
   describe port(2375) do
-    it { should be_listening }
+    it { should_not be_listening }
+  end
+
+  describe command('iptables -S docker') do
+    its('exit_status') { should eq 0 }
+    its('stdout') { should_not match(/--dport 237[56]/) }
+  end
+
+  describe file('/etc/profile.d/DOCKER_HOST.sh') do
+    it { should_not exist }
   end
 
   describe crontab do
