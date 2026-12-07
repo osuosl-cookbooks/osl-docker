@@ -3,6 +3,10 @@ osl-docker CHANGELOG
 This file is used to list changes made in each version of the
 osl-docker cookbook.
 
+5.0.2 (2026-12-07)
+------------------
+- Close the plain-text docker API on ibmz_ci guests
+
 5.0.1 (2026-11-21)
 ------------------
 - Let compose decide which stacks are stale
