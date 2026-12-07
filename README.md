@@ -47,6 +47,10 @@ behind a firewall rule or with TLS (below). The `osl-docker::ibmz_ci` recipe lis
 opens no firewall rule for 2375 or 2376; it also removes any `DOCKER_HOST` export left in `/etc/profile.d` by an
 older run. When ``node['osl-docker']['host']`` is unset, the default recipe removes that file.
 
+The `osl-docker::powerci` recipe keeps plain 2375, but the firewall accepts only the address of the node with the
+`powerci_jenkins` role (found with a Chef search). With no such node the port is closed to every source. The sources
+it is open to are listed in `/etc/osl-docker/api-expected`, one per line after a comment header.
+
 TLS
 ---
 
