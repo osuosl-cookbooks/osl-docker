@@ -1,0 +1,10 @@
+{
+  "name": "powerci-jenkins-test",
+  "automatic": {
+    "fqdn": "powerci-jenkins-test.example.org",
+    "ipaddress": "192.0.2.10"
+  },
+  "roles": [
+    "powerci_jenkins"
+  ]
+}

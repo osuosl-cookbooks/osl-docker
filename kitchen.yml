@@ -110,6 +110,8 @@ suites:
   - name: powerci
     run_list:
       - recipe[osl-docker::powerci]
+    provisioner:
+      nodes_path: test/integration/nodes
     excludes:
       - debian-12
       - debian-13
