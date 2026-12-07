@@ -3,6 +3,10 @@ osl-docker CHANGELOG
 This file is used to list changes made in each version of the
 osl-docker cookbook.
 
+5.1.0 (2026-12-07)
+------------------
+- Open the powerci docker API only to the Jenkins controller
+
 5.0.2 (2026-12-07)
 ------------------
 - Close the plain-text docker API on ibmz_ci guests
