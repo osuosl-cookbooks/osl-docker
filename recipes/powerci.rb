@@ -21,6 +21,24 @@ node.default['osl-docker']['prune']['volume_filter'] = %w(label!=preserve=true)
 
 include_recipe 'osl-docker::default'
 
+jenkins_nodes = search(:node, 'roles:powerci_jenkins', filter_result: { 'ipaddress' => ['ipaddress'] })
+controllers = jenkins_nodes.map { |n| n['ipaddress'] }.compact.sort
+Chef::Log.warn('osl-docker::powerci: no powerci_jenkins node found; closing 2375 to every source') if controllers.empty?
+
+# Plain 2375 is reachable only from the controller; osl_only would discard allowed_ipv4
+edit_resource!(:osl_firewall_docker, 'osl-docker') do
+  allowed_ipv4 controllers
+  allowed_ipv6 []
+  osl_only false
+end
+
+directory '/etc/osl-docker'
+
+# The sources 2375 is open to, one per line, for monitoring to compare against
+file '/etc/osl-docker/api-expected' do
+  content "# Managed by Chef! Changes will be overwritten.\n#{controllers.map { |ip| "#{ip}\n" }.join}"
+end
+
 # docker_volume resource does not have support for labels
 execute 'docker volume create --label preserve=true ccache' do
   not_if 'docker volume inspect ccache'

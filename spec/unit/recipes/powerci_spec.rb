@@ -11,10 +11,46 @@ describe 'osl-docker::powerci' do
 
       before do
         stub_command('docker volume inspect ccache').and_return(false)
+        stub_search('node', 'roles:powerci_jenkins').and_return([{ ipaddress: '192.168.0.10' }])
       end
 
       it 'converges successfully' do
         expect { chef_run }.to_not raise_error
+      end
+
+      it do
+        expect(chef_run).to accept_osl_firewall_docker('osl-docker').with(
+          allowed_ipv4: %w(192.168.0.10),
+          allowed_ipv6: [],
+          osl_only: false
+        )
+      end
+
+      it { expect(chef_run).to create_directory('/etc/osl-docker') }
+
+      it do
+        expect(chef_run).to create_file('/etc/osl-docker/api-expected').with(
+          content: "# Managed by Chef! Changes will be overwritten.\n192.168.0.10\n"
+        )
+      end
+
+      context 'no controller node found' do
+        cached(:chef_run) do
+          ChefSpec::SoloRunner.new(p).converge(described_recipe)
+        end
+        before do
+          stub_search('node', 'roles:powerci_jenkins').and_return([])
+        end
+
+        it do
+          expect(chef_run).to accept_osl_firewall_docker('osl-docker').with(allowed_ipv4: [], osl_only: false)
+        end
+
+        it do
+          expect(chef_run).to create_file('/etc/osl-docker/api-expected').with(
+            content: "# Managed by Chef! Changes will be overwritten.\n"
+          )
+        end
       end
 
       it do
