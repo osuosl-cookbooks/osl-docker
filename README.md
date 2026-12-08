@@ -43,9 +43,10 @@ node['osl-docker']['service']['host'] = 'tcp://0.0.0.0:2375'
 ```
 
 A TCP listener is plain text with no authentication, so anyone who reaches the port controls the host. Set it only
-behind a firewall rule or with TLS (below). The `osl-docker::ibmz_ci` recipe listens on the unix socket only and
-opens no firewall rule for 2375 or 2376; it also removes any `DOCKER_HOST` export left in `/etc/profile.d` by an
-older run. When ``node['osl-docker']['host']`` is unset, the default recipe removes that file.
+behind a firewall rule or with TLS (below). The `osl-docker::ibmz_ci` recipe listens on the unix socket only and opens
+no firewall rule for 2375 or 2376; it adds the `alfred` user (from `osl-jenkins::default`, when it exists) to the
+`docker` group so the Jenkins agents can run builds, without sudo; it also removes any `DOCKER_HOST` export left in
+`/etc/profile.d` by an older run. When ``node['osl-docker']['host']`` is unset, the default recipe removes that file.
 
 The `osl-docker::powerci` recipe keeps plain 2375, but the firewall accepts only the address of the node with the
 `powerci_jenkins` role (found with a Chef search). With no such node the port is closed to every source. The sources

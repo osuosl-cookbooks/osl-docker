@@ -10,7 +10,11 @@ describe 'osl-docker::ibmz_ci' do
       include_context 'common_stubs'
 
       before do
-        stub_command('docker volume inspect ccache').and_return(false)
+        allow(Etc).to receive(:getpwnam).and_call_original
+        allow(Etc).to receive(:getpwnam).with('alfred').and_return(double('passwd'))
+        stubs_for_resource('execute[docker volume create --label preserve=true ccache]') do |r|
+          allow(r).to receive_shell_out('docker', 'volume', 'inspect', 'ccache', exitstatus: 1)
+        end
       end
 
       it 'converges successfully' do
@@ -50,12 +54,26 @@ describe 'osl-docker::ibmz_ci' do
       it do
         expect(chef_run).to run_execute('docker volume create --label preserve=true ccache')
       end
+      it do
+        expect(chef_run).to create_group('docker').with(members: %w(alfred), append: true)
+      end
+      context 'alfred does not exist' do
+        cached(:chef_run) do
+          ChefSpec::SoloRunner.new(p).converge(described_recipe)
+        end
+        before do
+          allow(Etc).to receive(:getpwnam).with('alfred').and_raise(ArgumentError)
+        end
+        it { expect(chef_run).to_not create_group('docker') }
+      end
       context 'ccache volume already exists' do
         cached(:chef_run) do
           ChefSpec::SoloRunner.new(p).converge(described_recipe)
         end
         before do
-          stub_command('docker volume inspect ccache').and_return(true)
+          stubs_for_resource('execute[docker volume create --label preserve=true ccache]') do |r|
+            allow(r).to receive_shell_out('docker', 'volume', 'inspect', 'ccache', exitstatus: 0)
+          end
         end
         it do
           expect(chef_run).to_not run_execute('docker volume create --label preserve=true ccache')

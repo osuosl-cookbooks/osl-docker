@@ -16,7 +16,7 @@ RSpec.describe OslDocker::Cookbook::Helpers do
       include OslDocker::Cookbook::Helpers
       attr_accessor :new_resource
 
-      def shell_out(cmd, options = {})
+      def shell_out(*cmd, **options)
         # This will be stubbed in tests
       end
     end
@@ -438,6 +438,39 @@ RSpec.describe OslDocker::Cookbook::Helpers do
       let(:value) { nil }
 
       it { expect(subject.osl_docker_kernel_ra?('eth0')).to eq false }
+    end
+  end
+
+  describe '#osl_docker_user?' do
+    it do
+      allow(Etc).to receive(:getpwnam).with('alfred').and_return(double('passwd'))
+      expect(subject.osl_docker_user?('alfred')).to eq true
+    end
+
+    it do
+      allow(Etc).to receive(:getpwnam).with('alfred').and_raise(ArgumentError)
+      expect(subject.osl_docker_user?('alfred')).to eq false
+    end
+  end
+
+  describe '#osl_docker_volume?' do
+    def stub_inspect(result)
+      allow(subject).to receive(:shell_out).with('docker', 'volume', 'inspect', 'ccache').and_return(result)
+    end
+
+    it do
+      stub_inspect(double('shell_out_result', exitstatus: 0))
+      expect(subject.osl_docker_volume?('ccache')).to eq true
+    end
+
+    it do
+      stub_inspect(double('shell_out_result', exitstatus: 1))
+      expect(subject.osl_docker_volume?('ccache')).to eq false
+    end
+
+    it 'is false when docker is not installed' do
+      allow(subject).to receive(:shell_out).and_raise(Errno::ENOENT)
+      expect(subject.osl_docker_volume?('ccache')).to eq false
     end
   end
 

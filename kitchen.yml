@@ -125,6 +125,7 @@ suites:
         docker_env: 'DOCKER_HOST="tcp://0.0.0.0:2375"'
   - name: ibmz_ci
     run_list:
+      - recipe[docker_test::ibmz_ci]
       - recipe[osl-docker::ibmz_ci]
     driver_config:
       server_name: ibmz_ci

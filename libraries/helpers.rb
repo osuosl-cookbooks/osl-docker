@@ -1,6 +1,22 @@
+require 'etc'
+
 module OslDocker
   module Cookbook
     module Helpers
+      # True when the user resolves through NSS (local files or sssd), as `getent passwd` does
+      def osl_docker_user?(name)
+        !Etc.getpwnam(name).nil?
+      rescue ArgumentError
+        false
+      end
+
+      # A missing docker binary counts as no volume, as the old sh guard did
+      def osl_docker_volume?(name)
+        shell_out('docker', 'volume', 'inspect', name).exitstatus == 0
+      rescue Errno::ENOENT
+        false
+      end
+
       def osl_docker_package_name
         if !osl_docker_setup_repo? && debian?
           'docker.io'

@@ -41,5 +41,5 @@ end
 
 # docker_volume resource does not have support for labels
 execute 'docker volume create --label preserve=true ccache' do
-  not_if 'docker volume inspect ccache'
+  not_if { osl_docker_volume?('ccache') }
 end
