@@ -3,6 +3,10 @@ osl-docker CHANGELOG
 This file is used to list changes made in each version of the
 osl-docker cookbook.
 
+5.2.0 (2026-12-08)
+------------------
+- Add alfred to the docker group on ibmz_ci hosts
+
 5.1.0 (2026-12-07)
 ------------------
 - Open the powerci docker API only to the Jenkins controller
