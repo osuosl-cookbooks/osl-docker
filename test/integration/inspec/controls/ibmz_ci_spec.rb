@@ -8,6 +8,20 @@ control 'ibmz-ci' do
     its('stdout') { should_not match(/--dport 237[56]/) }
   end
 
+  describe user('alfred') do
+    it { should exist }
+    its('groups') { should include 'docker' }
+  end
+
+  # alfred has no sudo, only the docker group
+  describe command('su -s /bin/sh -c "docker run --rm hello-world" alfred') do
+    its('exit_status') { should eq 0 }
+  end
+
+  describe command('sudo -l -U alfred') do
+    its('stdout') { should match(/not allowed to run sudo/) }
+  end
+
   describe file('/etc/profile.d/DOCKER_HOST.sh') do
     it { should_not exist }
   end

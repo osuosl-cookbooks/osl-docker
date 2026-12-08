@@ -10,7 +10,9 @@ describe 'osl-docker::powerci' do
       include_context 'common_stubs'
 
       before do
-        stub_command('docker volume inspect ccache').and_return(false)
+        stubs_for_resource('execute[docker volume create --label preserve=true ccache]') do |r|
+          allow(r).to receive_shell_out('docker', 'volume', 'inspect', 'ccache', exitstatus: 1)
+        end
         stub_search('node', 'roles:powerci_jenkins').and_return([{ ipaddress: '192.168.0.10' }])
       end
 
@@ -85,7 +87,9 @@ describe 'osl-docker::powerci' do
           ChefSpec::SoloRunner.new(p).converge(described_recipe)
         end
         before do
-          stub_command('docker volume inspect ccache').and_return(true)
+          stubs_for_resource('execute[docker volume create --label preserve=true ccache]') do |r|
+            allow(r).to receive_shell_out('docker', 'volume', 'inspect', 'ccache', exitstatus: 0)
+          end
         end
 
         it { expect(chef_run).to_not run_execute('docker volume create --label preserve=true ccache') }

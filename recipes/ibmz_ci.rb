@@ -26,7 +26,15 @@ edit_resource!(:osl_firewall_docker, 'osl-docker') do
   osl_only false
 end
 
+# The Jenkins agents log in as alfred (created by osl-jenkins::default). Docker access is root-equivalent on the guest,
+# so the group is the only way alfred reaches the socket; it gets no sudo.
+group 'docker' do
+  members %w(alfred)
+  append true
+  only_if { osl_docker_user?('alfred') }
+end
+
 # docker_volume resource does not have support for labels
 execute 'docker volume create --label preserve=true ccache' do
-  not_if 'docker volume inspect ccache'
+  not_if { osl_docker_volume?('ccache') }
 end
