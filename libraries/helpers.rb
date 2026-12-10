@@ -196,6 +196,30 @@ module OslDocker
         ::File.write(path, JSON.pretty_generate(config) + "\n")
       end
 
+      # A refused privileged create proves the plugin loaded; `docker info` shows only the startup config, not a SIGHUP.
+      # The probe image does not exist, so an allowed create is a 404 and nothing is made.
+      def osl_docker_authz_enforcing?(wait = 0)
+        deadline = Time.now + wait
+        loop do
+          return true if osl_docker_authz_denies_privileged?
+          return false if Time.now >= deadline
+          sleep 1
+        end
+      end
+
+      def osl_docker_authz_denies_privileged?
+        body = '{"Image":"osl-authz-probe","User":"10000","HostConfig":{"Privileged":true}}'
+        Timeout.timeout(5) do
+          UNIXSocket.open('/var/run/docker.sock') do |s|
+            s.write("POST /containers/create HTTP/1.0\r\nHost: docker\r\nContent-Type: application/json\r\n" \
+                    "Content-Length: #{body.bytesize}\r\n\r\n#{body}")
+            s.read.match?(%r{\AHTTP/1\.[01] 403 })
+          end
+        end
+      rescue SystemCallError, Timeout::Error, IOError
+        false
+      end
+
       def osl_docker_active?
         shell_out('systemctl', 'is-active', '--quiet', 'docker').exitstatus == 0
       rescue Errno::ENOENT

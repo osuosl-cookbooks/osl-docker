@@ -610,4 +610,42 @@ RSpec.describe OslDocker::Cookbook::Helpers do
       expect(subject.osl_docker_authz_key_imported?).to be false
     end
   end
+
+  describe '#osl_docker_authz_denies_privileged?' do
+    it 'is false when dockerd is not listening' do
+      stub_const('UNIXSocket', Class.new { define_singleton_method(:open) { |*| raise Errno::ENOENT } })
+      expect(subject.osl_docker_authz_denies_privileged?).to be false
+    end
+
+    {
+      "HTTP/1.0 403 Forbidden\r\n\r\n{\"message\":\"authorization denied by plugin osl-authz\"}" => true,
+      "HTTP/1.0 404 Not Found\r\n\r\n{\"message\":\"No such image\"}" => false,
+      "HTTP/1.0 201 Created\r\n\r\n{}" => false,
+    }.each do |reply, expected|
+      it "is #{expected} for #{reply[/\d{3}/]}" do
+        sock = double('sock', write: nil, read: reply)
+        stub_const('UNIXSocket', Class.new { define_singleton_method(:open) { |*, &blk| blk.call(sock) } })
+        expect(subject.osl_docker_authz_denies_privileged?).to be expected
+      end
+    end
+  end
+
+  describe '#osl_docker_authz_enforcing?' do
+    it 'is true as soon as the probe is refused' do
+      allow(subject).to receive(:osl_docker_authz_denies_privileged?).and_return(true)
+      expect(subject.osl_docker_authz_enforcing?(5)).to be true
+    end
+
+    it 'does not wait when no wait is given' do
+      allow(subject).to receive(:osl_docker_authz_denies_privileged?).and_return(false)
+      expect(subject).to_not receive(:sleep)
+      expect(subject.osl_docker_authz_enforcing?).to be false
+    end
+
+    it 'keeps polling until the deadline' do
+      allow(subject).to receive(:osl_docker_authz_denies_privileged?).and_return(false, false, true)
+      allow(subject).to receive(:sleep)
+      expect(subject.osl_docker_authz_enforcing?(5)).to be true
+    end
+  end
 end

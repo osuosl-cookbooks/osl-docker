@@ -109,10 +109,6 @@ control 'ibmz-ci-authz' do
 end
 
 control 'ibmz-ci-noauthz' do
-  describe command('docker info --format "{{.Plugins.Authorization}}"') do
-    its('stdout') { should_not match(/osl-authz/) }
-  end
-
   describe json('/etc/docker/daemon.json') do
     its('authorization-plugins') { should be_nil }
   end
