@@ -160,8 +160,8 @@ missing raises no alert. The directory comes from osl-prometheus; the script exi
 
 To remove the plugin, set the gate to `false` with an override attribute, let Chef converge (it drops the key, reloads
 dockerd, deletes the drop-in and removes the metrics timer, script and file), then remove the package. An EL10 s390x host fails its converge until the repo
-carries an EL10 s390x package. ``node['osl-docker']['authz']['repo_baseurl']`` adds a staging yum repo and exists for
-kitchen only; production nodes never set it.
+carries an EL10 s390x package. ``node['osl-docker']['authz']['repo_baseurl']`` adds an optional staging yum repo for a build
+not yet published; no kitchen suite sets it now and production nodes never do.
 
 Resources
 ---------

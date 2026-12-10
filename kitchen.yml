@@ -136,11 +136,6 @@ suites:
       - debian-13
       - ubuntu-24.04
       - almalinux-8
-    attributes:
-      osl-docker:
-        authz:
-          # The unpublished RPM; drop once the plugin is in the main repo
-          repo_baseurl: 'https://ftp.osuosl.org/pub/osl/repos/yum/$releasever/testing/$basearch'
     verifier:
       controls:
         - default
@@ -162,10 +157,6 @@ suites:
       - debian-13
       - ubuntu-24.04
       - almalinux-8
-    attributes:
-      osl-docker:
-        authz:
-          repo_baseurl: 'https://ftp.osuosl.org/pub/osl/repos/yum/$releasever/testing/$basearch'
     verifier:
       controls:
         - ibmz-ci-noauthz

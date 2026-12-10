@@ -21,7 +21,7 @@ default['osl-docker']['client_only'] = false
 default['osl-docker']['setup_repo'] = true
 default['osl-docker']['ipv6_accept_ra'] = true
 
-# Docker authorization plugin (osl-docker::authz): the gate only turns on in ibmz_ci. repo_baseurl is for kitchen
-# only: it adds a staging yum repo that carries the unpublished RPM.
+# Docker authorization plugin (osl-docker::authz): the gate only turns on in ibmz_ci. repo_baseurl is an optional
+# staging yum repo for a build not yet published; no suite sets it now.
 default['osl-docker']['authz']['enabled'] = false
 default['osl-docker']['authz']['repo_baseurl'] = nil

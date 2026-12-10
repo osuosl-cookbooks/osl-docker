@@ -27,7 +27,7 @@ if node['osl-docker']['authz']['enabled']
     only_if { node['platform_version'].to_i >= 9 }
   end
 
-  # Kitchen only: the staging repo carries the RPM before it is published
+  # Optional staging repo for a build not yet published; no suite sets it now
   yum_repository 'osl-docker-authz-staging' do
     description 'osl-docker-authz staging'
     baseurl node['osl-docker']['authz']['repo_baseurl']
