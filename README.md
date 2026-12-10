@@ -151,8 +151,15 @@ while the plugin is down it refuses every Docker call, prune crons included.
 Break-glass: with dockerd up, remove `authorization-plugins` from `/etc/docker/daemon.json` and run
 `systemctl reload docker`; with dockerd down, edit the file and `systemctl restart docker`.
 
+Monitoring: a one-minute timer runs `/usr/local/sbin/osl-docker-authz-metrics.rb`, which writes
+`/var/lib/node_exporter/osl_docker_authz.prom` (`osl_docker_authz_plugin_up`, `osl_docker_authz_enforcing` and
+`osl_docker_authz_probe_timestamp_seconds`) for node_exporter's textfile collector; osl-prometheus' `osl_docker_authz.rules`
+warns in Slack on all three. `enforcing` is a privileged create for the image `osl-authz-probe`, which does not exist:
+the plugin refuses it and logs a `DENY` line a minute, which is the monitor and not an attack. A host whose file is
+missing raises no alert. The directory comes from osl-prometheus; the script exits 1 without it.
+
 To remove the plugin, set the gate to `false` with an override attribute, let Chef converge (it drops the key, reloads
-dockerd and deletes the drop-in), then remove the package. An EL10 s390x host fails its converge until the repo
+dockerd, deletes the drop-in and removes the metrics timer, script and file), then remove the package. An EL10 s390x host fails its converge until the repo
 carries an EL10 s390x package. ``node['osl-docker']['authz']['repo_baseurl']`` adds a staging yum repo and exists for
 kitchen only; production nodes never set it.
 

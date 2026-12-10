@@ -56,11 +56,59 @@ if node['osl-docker']['authz']['enabled']
     EOC
   end
 
+  # osl-prometheus owns /var/lib/node_exporter; the script exits 1 on a missing directory
+  cookbook_file '/usr/local/sbin/osl-docker-authz-metrics.rb' do
+    source 'authz/osl-docker-authz-metrics.rb'
+    mode '0750'
+  end
+
+  systemd_unit 'osl-docker-authz-metrics.service' do
+    content <<~EOU
+      [Unit]
+      Description=Export the Docker authz plugin state to the node_exporter textfile collector
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/osl-docker-authz-metrics.rb
+    EOU
+    action :create
+  end
+
+  systemd_unit 'osl-docker-authz-metrics.timer' do
+    content <<~EOU
+      [Unit]
+      Description=Probe the Docker authz plugin every minute
+
+      [Timer]
+      OnCalendar=minutely
+      AccuracySec=5s
+
+      [Install]
+      WantedBy=timers.target
+    EOU
+    action [:create, :enable, :start]
+  end
+
   node.default['osl-docker']['daemon']['authorization-plugins'] = %w(osl-authz)
 else
   # Gate off: default.rb drops the key from daemon.json and reloads dockerd, then the package may go
   osl_systemd_unit_drop_in 'osl-authz' do
     unit_name 'docker.service'
     action :delete
+  end
+
+  # Leave no stale series behind: a frozen timestamp would fire the stale alert for ever
+  systemd_unit 'osl-docker-authz-metrics.timer' do
+    action [:stop, :disable, :delete]
+  end
+
+  systemd_unit 'osl-docker-authz-metrics.service' do
+    action :delete
+  end
+
+  %w(/usr/local/sbin/osl-docker-authz-metrics.rb /var/lib/node_exporter/osl_docker_authz.prom).each do |f|
+    file f do
+      action :delete
+    end
   end
 end

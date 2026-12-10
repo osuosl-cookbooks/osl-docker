@@ -74,6 +74,19 @@ control 'ibmz-ci-authz' do
     its('stdout') { should match(/osl-authz/) }
   end
 
+  describe systemd_service('osl-docker-authz-metrics.timer') do
+    it { should be_enabled }
+    it { should be_running }
+  end
+
+  # Run the exporter once now rather than wait for the timer's first minute
+  describe command('systemctl start osl-docker-authz-metrics.service && cat /var/lib/node_exporter/osl_docker_authz.prom') do
+    its('exit_status') { should eq 0 }
+    its('stdout') { should match(/^osl_docker_authz_plugin_up 1$/) }
+    its('stdout') { should match(/^osl_docker_authz_enforcing 1$/) }
+    its('stdout') { should match(/^osl_docker_authz_probe_timestamp_seconds \d+$/) }
+  end
+
   # The service restarts on an upgrade, never the socket: restarting it leaves the socket inode alone
   describe command('i=$(stat -c %i /run/osl-docker-authz/authz.sock); systemctl restart osl-docker-authz.service; [ "$i" = "$(stat -c %i /run/osl-docker-authz/authz.sock)" ]') do
     its('exit_status') { should eq 0 }
@@ -115,6 +128,13 @@ control 'ibmz-ci-noauthz' do
 
   describe file('/etc/systemd/system/docker.service.d/osl-authz.conf') do
     it { should_not exist }
+  end
+
+  %w(/etc/systemd/system/osl-docker-authz-metrics.timer /etc/systemd/system/osl-docker-authz-metrics.service
+     /usr/local/sbin/osl-docker-authz-metrics.rb /var/lib/node_exporter/osl_docker_authz.prom).each do |f|
+    describe file(f) do
+      it { should_not exist }
+    end
   end
 
   # The gate flipped between two converges: dockerd was reloaded, not restarted

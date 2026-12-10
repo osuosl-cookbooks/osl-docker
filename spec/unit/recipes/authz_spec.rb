@@ -29,6 +29,20 @@ describe 'osl-docker::authz' do
       it { is_expected.to enable_systemd_unit('osl-docker-authz.socket') }
       it { is_expected.to start_systemd_unit('osl-docker-authz.socket') }
       it do
+        is_expected.to create_cookbook_file('/usr/local/sbin/osl-docker-authz-metrics.rb').with(
+          source: 'authz/osl-docker-authz-metrics.rb',
+          mode: '0750'
+        )
+      end
+      it { is_expected.to create_systemd_unit('osl-docker-authz-metrics.service') }
+      it do
+        is_expected.to create_systemd_unit('osl-docker-authz-metrics.timer').with(
+          content: /OnCalendar=minutely/
+        )
+      end
+      it { is_expected.to enable_systemd_unit('osl-docker-authz-metrics.timer') }
+      it { is_expected.to start_systemd_unit('osl-docker-authz-metrics.timer') }
+      it do
         is_expected.to create_osl_systemd_unit_drop_in('osl-authz').with(
           unit_name: 'docker.service',
           content: "[Unit]\nWants=osl-docker-authz.socket\nAfter=osl-docker-authz.socket\n"
@@ -73,6 +87,13 @@ describe 'osl-docker::authz' do
         end
         it { is_expected.to delete_osl_systemd_unit_drop_in('osl-authz').with(unit_name: 'docker.service') }
         it { is_expected.to_not upgrade_package('osl-docker-authz') }
+        it { is_expected.to stop_systemd_unit('osl-docker-authz-metrics.timer') }
+        it { is_expected.to disable_systemd_unit('osl-docker-authz-metrics.timer') }
+        it { is_expected.to delete_systemd_unit('osl-docker-authz-metrics.timer') }
+        it { is_expected.to delete_systemd_unit('osl-docker-authz-metrics.service') }
+        it { is_expected.to delete_file('/usr/local/sbin/osl-docker-authz-metrics.rb') }
+        it { is_expected.to delete_file('/var/lib/node_exporter/osl_docker_authz.prom') }
+        it { is_expected.to_not create_cookbook_file('/usr/local/sbin/osl-docker-authz-metrics.rb') }
         it { expect(chef_run.node['osl-docker']['daemon']).to_not have_key('authorization-plugins') }
       end
     end
