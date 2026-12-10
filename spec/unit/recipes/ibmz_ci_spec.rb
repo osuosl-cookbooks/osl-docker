@@ -15,6 +15,9 @@ describe 'osl-docker::ibmz_ci' do
         stubs_for_resource('execute[docker volume create --label preserve=true ccache]') do |r|
           allow(r).to receive_shell_out('docker', 'volume', 'inspect', 'ccache', exitstatus: 1)
         end
+        stubs_for_resource('execute[rpm --import https://ftp.osuosl.org/pub/osl/repos/yum/RPM-GPG-KEY-osuosl-2024]') do |r|
+          allow(r).to receive_shell_out('rpm', '-q', 'gpg-pubkey-7a5492aa', exitstatus: 1)
+        end if p[:version].to_i >= 9
       end
 
       it 'converges successfully' do
@@ -24,6 +27,13 @@ describe 'osl-docker::ibmz_ci' do
         expect(chef_run).to create_docker_service('default').with(
           host: ['unix:///var/run/docker.sock']
         )
+      end
+      it { expect(chef_run).to include_recipe('osl-docker::authz') }
+      it { expect(chef_run).to upgrade_package('osl-docker-authz') }
+      it { expect(chef_run).to render_file('/etc/docker/daemon.json').with_content(/"authorization-plugins": \[\s*"osl-authz"\s*\]/) }
+      it 'starts the plugin socket before it writes daemon.json' do
+        names = chef_run.resource_collection.all_resources.map(&:to_s)
+        expect(names.index('systemd_unit[osl-docker-authz.socket]')).to be < names.index('template[/etc/docker/daemon.json]')
       end
       it do
         expect(chef_run).to accept_osl_firewall_docker('osl-docker').with(

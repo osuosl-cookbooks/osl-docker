@@ -1,0 +1,66 @@
+#
+# Cookbook:: osl-docker
+# Recipe:: authz
+#
+# Copyright:: 2026, Oregon State University
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Include before osl-docker::default: the plugin socket must answer before default.rb writes daemon.json
+if node['osl-docker']['authz']['enabled']
+  include_recipe 'yum-osuosl'
+
+  # dnf stops at an unimported key; nothing from the osuosl repo has been installed on these guests yet. The
+  # key id is the 2024 key's, which EL9 and EL10 use.
+  execute "rpm --import #{default_gpgkey}" do
+    not_if { osl_docker_authz_key_imported? }
+    only_if { node['platform_version'].to_i >= 9 }
+  end
+
+  # Kitchen only: the staging repo carries the RPM before it is published
+  yum_repository 'osl-docker-authz-staging' do
+    description 'osl-docker-authz staging'
+    baseurl node['osl-docker']['authz']['repo_baseurl']
+    gpgkey default_gpgkey
+    gpgcheck true
+    only_if { node['osl-docker']['authz']['repo_baseurl'] }
+  end
+
+  # The RPM restarts only the plugin service on an upgrade, never the socket or dockerd
+  package 'osl-docker-authz' do
+    action :upgrade
+  end
+
+  systemd_unit 'osl-docker-authz.socket' do
+    action [:enable, :start]
+  end
+
+  # Sorts after the 'ldap' drop-in, which resets After=. Wants= and not Requires=, so restarting the socket
+  # never restarts dockerd.
+  osl_systemd_unit_drop_in 'osl-authz' do
+    unit_name 'docker.service'
+    content <<~EOC
+      [Unit]
+      Wants=osl-docker-authz.socket
+      After=osl-docker-authz.socket
+    EOC
+  end
+
+  node.default['osl-docker']['daemon']['authorization-plugins'] = %w(osl-authz)
+else
+  # Gate off: default.rb drops the key from daemon.json and reloads dockerd, then the package may go
+  osl_systemd_unit_drop_in 'osl-authz' do
+    unit_name 'docker.service'
+    action :delete
+  end
+end

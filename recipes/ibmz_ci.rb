@@ -17,6 +17,9 @@
 # limitations under the License.
 node.default['osl-docker']['prune']['volume_filter'] = %w(label!=preserve=true)
 
+node.default['osl-docker']['authz']['enabled'] = true
+
+include_recipe 'osl-docker::authz'
 include_recipe 'osl-docker::default'
 
 # The daemon only listens on the unix socket, so no source may reach 2375/2376

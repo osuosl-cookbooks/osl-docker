@@ -68,6 +68,9 @@ directory '/etc/docker'
 # nftables host at boot; keep other routed traffic (libvirt guests) flowing
 node.default['osl-docker']['daemon']['ip-forward-no-drop'] = true if osl_docker_ip_forward_no_drop?
 
+# What daemon.json held before this run, so the change can be told apart from a key dockerd can reload
+node.run_state['osl_docker_daemon_json'] = ::File.exist?('/etc/docker/daemon.json') ? ::File.read('/etc/docker/daemon.json') : nil
+
 # Before docker_service: Debian's package starts dockerd on install, and that
 # start must already read this config (ip-forward-no-drop above all)
 template '/etc/docker/daemon.json' do
@@ -75,6 +78,35 @@ template '/etc/docker/daemon.json' do
     config: node['osl-docker']['daemon']
   )
   not_if { node['osl-docker']['client_only'] }
+  notifies :run, 'ruby_block[daemon_json_plan]', :immediately
+end
+
+# Only authorization-plugins changed: SIGHUP loads it, and a restart would stop dockerd under live CI jobs. A plugin
+# that does not answer makes dockerd exit on that SIGHUP, so the key is removed again and the run fails.
+ruby_block 'daemon_json_plan' do
+  action :nothing
+  block do
+    path = '/etc/docker/daemon.json'
+    plan = osl_docker_daemon_json_plan(node.run_state['osl_docker_daemon_json'], ::File.read(path))
+    node.run_state['osl_docker_daemon_plan'] = plan
+    if plan[:authz] && osl_docker_authz_key?(::File.read(path)) && !osl_docker_authz_probe
+      osl_docker_strip_authz_key(path)
+      raise 'osl-docker-authz does not answer on /run/osl-docker-authz/authz.sock; authorization-plugins removed from daemon.json'
+    end
+  end
+  notifies :reload, 'systemd_unit[docker.service]', :immediately
+  notifies :run, 'ruby_block[daemon_json_restart]', :immediately
+end
+
+systemd_unit 'docker.service' do
+  action :nothing
+  only_if { node.run_state['osl_docker_daemon_plan'][:reload] && osl_docker_active? }
+end
+
+ruby_block 'daemon_json_restart' do
+  action :nothing
+  block {}
+  only_if { node.run_state['osl_docker_daemon_plan'][:restart] }
   notifies :restart, 'docker_service[default]'
 end
 

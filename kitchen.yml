@@ -135,10 +135,40 @@ suites:
       - debian-12
       - debian-13
       - ubuntu-24.04
+      - almalinux-8
+    attributes:
+      osl-docker:
+        authz:
+          # The unpublished RPM; drop once the plugin is in the main repo
+          repo_baseurl: 'https://ftp.osuosl.org/pub/osl/repos/yum/$releasever/testing/$basearch'
     verifier:
       controls:
         - default
         - ibmz-ci
+        - ibmz-ci-authz
+        - selinux
+  # Converges with the plugin, then with the gate off: dockerd must reload, never restart
+  - name: ibmz_ci_noauthz
+    run_list:
+      - recipe[docker_test::ibmz_ci]
+      - recipe[docker_test::authz_rollback]
+      - recipe[osl-docker::ibmz_ci]
+    driver_config:
+      server_name: ibmz_ci_noauthz
+    provisioner:
+      multiple_converge: 3
+    excludes:
+      - debian-12
+      - debian-13
+      - ubuntu-24.04
+      - almalinux-8
+    attributes:
+      osl-docker:
+        authz:
+          repo_baseurl: 'https://ftp.osuosl.org/pub/osl/repos/yum/$releasever/testing/$basearch'
+    verifier:
+      controls:
+        - ibmz-ci-noauthz
         - selinux
   - name: workstation
     run_list:

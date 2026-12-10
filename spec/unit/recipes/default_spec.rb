@@ -95,7 +95,11 @@ describe 'osl-docker::default' do
           }
         )
       end
-      it { expect(chef_run.template('/etc/docker/daemon.json')).to notify('docker_service[default]').to(:restart) }
+      it { expect(chef_run.template('/etc/docker/daemon.json')).to notify('ruby_block[daemon_json_plan]').to(:run).immediately }
+      it { expect(chef_run.ruby_block('daemon_json_plan')).to notify('systemd_unit[docker.service]').to(:reload).immediately }
+      it { expect(chef_run.ruby_block('daemon_json_plan')).to notify('ruby_block[daemon_json_restart]').to(:run).immediately }
+      it { expect(chef_run.ruby_block('daemon_json_restart')).to notify('docker_service[default]').to(:restart) }
+      it { expect(chef_run).to_not render_file('/etc/docker/daemon.json').with_content(/authorization-plugins/) }
 
       # Debian's package starts dockerd on install, so the config must be in place first
       it 'writes daemon.json before docker_service installs Docker' do

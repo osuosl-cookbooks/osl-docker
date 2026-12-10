@@ -128,6 +128,34 @@ happens at every boot. On iptables hosts osl-firewall's `DOCKER-USER` accept rul
 `docker.io` package (riscv64 and ppc64le Debian) may predate the option, so it is set only with docker-ce. A host
 switched to nftables restarts Docker once for the `daemon.json` change; `--live-restore` keeps containers running.
 
+#### osl-docker::authz
+
+Installs `osl-docker-authz`, a Docker authorization plugin that refuses every API request outside a short allowlist,
+so a build user in the `docker` group cannot start a privileged container or mount the host. dockerd 29.x has no
+option that refuses `--privileged`. The plugin source and RPM live in `git.osuosl.org/rpms/osl-docker-authz`; its
+README lists exactly what is allowed (a non-root numeric user, no host namespaces, devices or capabilities, bind
+mounts only from the Jenkins workspace tree and the `ccache` volume).
+
+`osl-docker::ibmz_ci` includes this recipe before `osl-docker::default` and turns the gate on with
+``node['osl-docker']['authz']['enabled']`` (default `false`); no other recipe includes it. It imports the OSL repo
+signing key (EL9 and later), installs the RPM with `action :upgrade`, enables the socket `osl-docker-authz.socket`,
+adds a `docker.service` drop-in (`Wants=` and `After=` the socket, sorted after `ldap`) and puts
+`"authorization-plugins": ["osl-authz"]` in `daemon.json`.
+
+`osl-docker::default` applies that key without restarting dockerd. When it is the only thing that changed in
+`daemon.json`, the converge probes the plugin socket and runs `systemctl reload docker`; under `--live-restore` the
+running containers are untouched. Any other `daemon.json` change still restarts dockerd as before. If the plugin does
+not answer, the key is removed again and the converge fails: dockerd exits when a configured plugin is missing, and
+while the plugin is down it refuses every Docker call, prune crons included.
+
+Break-glass: with dockerd up, remove `authorization-plugins` from `/etc/docker/daemon.json` and run
+`systemctl reload docker`; with dockerd down, edit the file and `systemctl restart docker`.
+
+To remove the plugin, set the gate to `false` with an override attribute, let Chef converge (it drops the key, reloads
+dockerd and deletes the drop-in), then remove the package. An EL10 s390x host fails its converge until the repo
+carries an EL10 s390x package. ``node['osl-docker']['authz']['repo_baseurl']`` adds a staging yum repo and exists for
+kitchen only; production nodes never set it.
+
 Resources
 ---------
 #### osl_dockercompose

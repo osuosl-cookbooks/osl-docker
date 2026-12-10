@@ -13,8 +13,8 @@ control 'ibmz-ci' do
     its('groups') { should include 'docker' }
   end
 
-  # alfred has no sudo, only the docker group
-  describe command('su -s /bin/sh -c "docker run --rm hello-world" alfred') do
+  # alfred has no sudo, only the docker group; the authorization plugin refuses a root container
+  describe command('su -s /bin/sh -c "docker run --rm -u 10000:10000 hello-world" alfred') do
     its('exit_status') { should eq 0 }
   end
 
@@ -37,5 +37,96 @@ control 'ibmz-ci' do
     its('stdout') { should match(%r{"Mountpoint": "/var/lib/docker/volumes/ccache/_data"}) }
     its('stdout') { should match(/"Name": "ccache"/) }
     its('stdout') { should match(/"Labels": {\n.*"preserve": "true"/) }
+  end
+end
+
+control 'ibmz-ci-authz' do
+  describe package('osl-docker-authz') do
+    it { should be_installed }
+  end
+
+  describe systemd_service('osl-docker-authz.socket') do
+    it { should be_enabled }
+    it { should be_running }
+  end
+
+  # dockerd reads the plugin from this spec file
+  describe file('/etc/docker/plugins/osl-authz.spec') do
+    its('content') { should eq "unix:///run/osl-docker-authz/authz.sock\n" }
+  end
+
+  describe file('/run/osl-docker-authz/authz.sock') do
+    it { should be_socket }
+    its('mode') { should cmp '0600' }
+    its('owner') { should eq 'root' }
+  end
+
+  describe json('/etc/docker/daemon.json') do
+    its('authorization-plugins') { should eq %w(osl-authz) }
+  end
+
+  describe file('/etc/systemd/system/docker.service.d/osl-authz.conf') do
+    its('content') { should match(/Wants=osl-docker-authz.socket/) }
+    its('content') { should match(/After=osl-docker-authz.socket/) }
+  end
+
+  describe command('docker info --format "{{.Plugins.Authorization}}"') do
+    its('stdout') { should match(/osl-authz/) }
+  end
+
+  # The service restarts on an upgrade, never the socket: restarting it leaves the socket inode alone
+  describe command('i=$(stat -c %i /run/osl-docker-authz/authz.sock); systemctl restart osl-docker-authz.service; [ "$i" = "$(stat -c %i /run/osl-docker-authz/authz.sock)" ]') do
+    its('exit_status') { should eq 0 }
+  end
+
+  # What the plugin refuses, as alfred and straight on the API under a versioned path
+  {
+    '--privileged' => 'docker run --rm --privileged -u 10000:10000 hello-world',
+    'root user' => 'docker run --rm -u root hello-world',
+    'no user' => 'docker run --rm hello-world',
+    'host pid' => 'docker run --rm --pid=host -u 10000:10000 hello-world',
+    'host mount' => 'docker run --rm -v /:/host -u 10000:10000 hello-world',
+    'capability' => 'docker run --rm --cap-add SYS_ADMIN -u 10000:10000 hello-world',
+  }.each_value do |cmd|
+    describe command("su -s /bin/sh -c '#{cmd}' alfred 2>&1") do
+      its('exit_status') { should_not eq 0 }
+      its('stdout') { should match(/authorization denied by plugin osl-authz/) }
+    end
+  end
+
+  describe command(%q(curl -s -o /dev/null -w '%{http_code}' --unix-socket /var/run/docker.sock -X POST -H 'Content-Type: application/json' -d '{"Image":"hello-world","User":"10000","HostConfig":{"Privileged":true}}' http://localhost/v1.45/containers/create)) do
+    its('stdout') { should eq '403' }
+  end
+
+  # The Jenkins shape: the workspace bind mounts and the ccache volume
+  describe command('mkdir -p /home/alfred/jenkins/workspace/job@tmp && chown alfred /home/alfred/jenkins/workspace/job@tmp && su -s /bin/sh -c "docker run --rm -u 10000:10000 -v /home/alfred/jenkins/workspace/job@tmp:/w:rw,z -v ccache:/ccache hello-world" alfred') do
+    its('exit_status') { should eq 0 }
+  end
+
+  describe command('ausearch -m avc -ts boot 2>&1 | grep -c osl-docker-authz') do
+    its('stdout.to_i') { should eq 0 }
+  end
+end
+
+control 'ibmz-ci-noauthz' do
+  describe command('docker info --format "{{.Plugins.Authorization}}"') do
+    its('stdout') { should_not match(/osl-authz/) }
+  end
+
+  describe json('/etc/docker/daemon.json') do
+    its('authorization-plugins') { should be_nil }
+  end
+
+  describe file('/etc/systemd/system/docker.service.d/osl-authz.conf') do
+    it { should_not exist }
+  end
+
+  # The gate flipped between two converges: dockerd was reloaded, not restarted
+  describe command('systemctl show docker -p MainPID -p ActiveEnterTimestamp') do
+    its('stdout') { should eq file('/var/lib/docker_test_dockerd_start').content }
+  end
+
+  describe command('su -s /bin/sh -c "docker run --rm --privileged hello-world" alfred') do
+    its('exit_status') { should eq 0 }
   end
 end
