@@ -87,8 +87,9 @@ control 'ibmz-ci-authz' do
     its('stdout') { should match(/^osl_docker_authz_probe_timestamp_seconds \d+$/) }
   end
 
+  # kitchen runs `sudo -E <cmd>`, so compound commands need sh -c to run as root
   # The service restarts on an upgrade, never the socket: restarting it leaves the socket inode alone
-  describe command('i=$(stat -c %i /run/osl-docker-authz/authz.sock); systemctl restart osl-docker-authz.service; [ "$i" = "$(stat -c %i /run/osl-docker-authz/authz.sock)" ]') do
+  describe command(%q(sh -c 'i=$(stat -c %i /run/osl-docker-authz/authz.sock); systemctl restart osl-docker-authz.service; [ "$i" = "$(stat -c %i /run/osl-docker-authz/authz.sock)" ]')) do
     its('exit_status') { should eq 0 }
   end
 
@@ -112,7 +113,7 @@ control 'ibmz-ci-authz' do
   end
 
   # The Jenkins shape: the workspace bind mounts and the ccache volume
-  describe command('mkdir -p /home/alfred/jenkins/workspace/job@tmp && chown alfred /home/alfred/jenkins/workspace/job@tmp && su -s /bin/sh -c "docker run --rm -u 10000:10000 -v /home/alfred/jenkins/workspace/job@tmp:/w:rw,z -v ccache:/ccache hello-world" alfred') do
+  describe command(%q(sh -c 'mkdir -p /home/alfred/jenkins/workspace/job@tmp && chown alfred /home/alfred/jenkins/workspace/job@tmp && su -s /bin/sh -c "docker run --rm -u 10000:10000 -v /home/alfred/jenkins/workspace/job@tmp:/w:rw,z -v ccache:/ccache hello-world" alfred')) do
     its('exit_status') { should eq 0 }
   end
 
