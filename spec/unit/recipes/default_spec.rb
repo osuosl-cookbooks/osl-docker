@@ -12,9 +12,7 @@ describe 'osl-docker::default' do
       let(:accept_ra) { "1\n" }
 
       before do
-        allow(File).to receive(:exist?).and_call_original
         allow(File).to receive(:exist?).with('/proc/sys/net/ipv6/conf/eth0/accept_ra').and_return(true)
-        allow(File).to receive(:read).and_call_original
         allow(File).to receive(:read).with('/proc/sys/net/ipv6/conf/eth0/accept_ra').and_return(accept_ra)
       end
 
@@ -343,7 +341,6 @@ describe 'osl-docker::default' do
 
       context 'Enable TLS' do
         before do
-          allow(File).to receive(:exist?).and_call_original
           allow(File).to receive(:exist?).with('/etc/docker/ssl/key.pem').and_return(true)
         end
 
@@ -447,7 +444,6 @@ describe 'osl-docker::default on the nftables firewall backend' do
       include_context 'common_stubs'
 
       before do
-        allow(File).to receive(:exist?).and_call_original
         allow(File).to receive(:exist?).with('/proc/sys/net/ipv6/conf/eth0/accept_ra').and_return(false)
       end
 

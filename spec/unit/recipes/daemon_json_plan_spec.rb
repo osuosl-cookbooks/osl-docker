@@ -1,0 +1,42 @@
+require_relative '../../spec_helper'
+
+describe 'osl-docker::default' do
+  cached(:chef_run) do
+    ChefSpec::SoloRunner.new(ALMA_9).converge(described_recipe)
+  end
+
+  include_context 'common_stubs'
+
+  let(:path) { '/etc/docker/daemon.json' }
+  let(:plan_block) { chef_run.ruby_block('daemon_json_plan').block }
+
+  before do
+    allow(File).to receive(:read).with(path).and_return('{"authorization-plugins":["osl-authz"]}')
+    allow(UNIXSocket).to receive(:open).and_call_original
+    chef_run.node.run_state['osl_docker_daemon_json'] = '{}'
+  end
+
+  context 'the plugin answers' do
+    before do
+      plugin = double('plugin socket', write: nil, read: 'HTTP/1.0 200 OK {"Implements": ["authz"]}')
+      allow(UNIXSocket).to receive(:open).with('/run/osl-docker-authz/authz.sock').and_yield(plugin)
+    end
+
+    it 'plans a reload and keeps the key' do
+      expect(File).to_not receive(:write)
+      plan_block.call
+      expect(chef_run.node.run_state['osl_docker_daemon_plan']).to eq(restart: false, reload: true, authz: true)
+    end
+  end
+
+  context 'the plugin does not answer' do
+    before do
+      allow(UNIXSocket).to receive(:open).with('/run/osl-docker-authz/authz.sock').and_raise(Errno::ENOENT)
+    end
+
+    it 'removes the key and fails the run' do
+      expect(File).to receive(:write).with(path, "{}\n")
+      expect { plan_block.call }.to raise_error(/does not answer/)
+    end
+  end
+end
