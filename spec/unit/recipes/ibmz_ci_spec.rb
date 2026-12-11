@@ -36,7 +36,7 @@ describe 'osl-docker::ibmz_ci' do
       it { expect(chef_run).to include_recipe('osl-docker::authz') }
       it { expect(chef_run.ruby_block('docker_authz_reload')).to_not notify('systemd_unit[docker.service]') }
       it { expect(chef_run).to_not run_ruby_block('docker_authz_enforced') }
-      it 'checks enforcement after docker_service and before anything else can start jobs' do
+      it 'orders the reload backstop and the enforcement check after docker_service' do
         names = chef_run.resource_collection.all_resources.map(&:to_s)
         expect(names.index('docker_service[default]')).to be < names.index('ruby_block[docker_authz_reload]')
         expect(names.index('ruby_block[docker_authz_reload]')).to be < names.index('ruby_block[docker_authz_enforced]')

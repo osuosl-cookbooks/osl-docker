@@ -85,6 +85,7 @@ if node['osl-docker']['authz']['enabled']
 
   systemd_unit 'osl-docker-authz-metrics.service' do
     content <<~EOU
+      # Managed by Chef! Changes will be overwritten.
       [Unit]
       Description=Export the Docker authz plugin state to the node_exporter textfile collector
 
@@ -97,6 +98,7 @@ if node['osl-docker']['authz']['enabled']
 
   systemd_unit 'osl-docker-authz-metrics.timer' do
     content <<~EOU
+      # Managed by Chef! Changes will be overwritten.
       [Unit]
       Description=Probe the Docker authz plugin every minute
 

@@ -1,8 +1,8 @@
 #!/opt/cinc/embedded/bin/ruby
 # frozen_string_literal: true
+# Managed by Chef! Changes will be overwritten.
 
 # Publish the authz plugin and dockerd enforcement state to the node_exporter textfile collector.
-# Managed by Chef! Changes will be overwritten.
 
 require 'optparse'
 require 'socket'
@@ -34,7 +34,7 @@ module OslDockerAuthzMetrics
     end
 
     def plugin_up?
-      http(@plugin_socket, '/Plugin.Activate').include?('authz')
+      http(@plugin_socket, '/Plugin.Activate').include?('"authz"')
     end
 
     def enforcing?

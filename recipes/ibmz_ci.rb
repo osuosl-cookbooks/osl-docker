@@ -32,7 +32,7 @@ end
 # An unchanged template triggers no reload, so ask dockerd: reload once if it allows a privileged create, then
 # fail if it still does. A queued restart loads the key itself, and a plugin that does not answer must not be reloaded.
 ruby_block 'docker_authz_reload' do
-  block { Mixlib::ShellOut.new('systemctl', 'reload', 'docker').run_command.error! }
+  block { shell_out!('systemctl', 'reload', 'docker') }
   only_if do
     node['osl-docker']['authz']['enabled'] && !node.run_state.dig('osl_docker_daemon_plan', :restart) &&
       osl_docker_active? && !osl_docker_authz_enforcing?(10) && osl_docker_authz_probe

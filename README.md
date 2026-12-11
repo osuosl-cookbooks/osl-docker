@@ -29,6 +29,12 @@ Attributes
 - ``node['osl-docker']['prune']['until']`` -- Age limit for the weekly ``docker system prune -a`` (``--filter until=``),
   so images, containers and networks younger than this survive it. Docker dates an image by its pull on the containerd
   image store and by its build on overlay2, never by its last use. Default: ``nil`` (prune every unused image)
+- ``node['osl-docker']['authz']['enabled']`` -- Turn on `osl-docker::authz`, which only `osl-docker::ibmz_ci` includes.
+  Default: ``false``
+- ``node['osl-docker']['authz']['workspace_root']`` -- The directory the plugin allows bind mounts under. Any other
+  value writes a drop-in that passes it to the plugin. Default: ``/home/alfred/jenkins/workspace``, the plugin's own
+- ``node['osl-docker']['authz']['repo_baseurl']`` -- An optional staging yum repo for a plugin build not yet published;
+  production nodes never set it. Default: ``nil``
 
 For example, if you wish to set the package version you could do the following:
 
@@ -134,7 +140,7 @@ Installs `osl-docker-authz`, a Docker authorization plugin that refuses every AP
 so a build user in the `docker` group cannot start a privileged container or mount the host. dockerd 29.x has no
 option that refuses `--privileged`. The plugin source and RPM live in `git.osuosl.org/rpms/osl-docker-authz`; its
 README lists exactly what is allowed (a non-root numeric user, no host namespaces, devices or capabilities, bind
-mounts only from the Jenkins workspace tree and the `ccache` volume).
+mounts only from the Jenkins workspace tree, `workspace_root`, and the `ccache` volume).
 
 `osl-docker::ibmz_ci` includes this recipe before `osl-docker::default` and turns the gate on with
 ``node['osl-docker']['authz']['enabled']`` (default `false`); no other recipe includes it. It imports the OSL repo
@@ -148,20 +154,25 @@ running containers are untouched. Any other `daemon.json` change still restarts 
 not answer, the key is removed again and the converge fails: dockerd exits when a configured plugin is missing, and
 while the plugin is down it refuses every Docker call, prune crons included.
 
-Break-glass: with dockerd up, remove `authorization-plugins` from `/etc/docker/daemon.json` and run
-`systemctl reload docker`; with dockerd down, edit the file and `systemctl restart docker`.
+Break-glass: Chef writes the key back on its next converge, so first stop it, by removing `/etc/cron.d/chef-client` or
+setting the gate to `false` with an override. Then, with dockerd up, remove `authorization-plugins` from
+`/etc/docker/daemon.json` and run `systemctl reload docker`; with dockerd down, edit the file and
+`systemctl restart docker`.
 
 Monitoring: a one-minute timer runs `/usr/local/sbin/osl-docker-authz-metrics.rb`, which writes
 `/var/lib/node_exporter/osl_docker_authz.prom` (`osl_docker_authz_plugin_up`, `osl_docker_authz_enforcing` and
-`osl_docker_authz_probe_timestamp_seconds`) for node_exporter's textfile collector; osl-prometheus' `osl_docker_authz.rules`
-warns in Slack on all three. `enforcing` is a privileged create for the image `osl-authz-probe`, which does not exist:
+`osl_docker_authz_probe_timestamp_seconds`) for node_exporter's textfile collector. osl-prometheus'
+`osl_docker_authz.rules` warns in Slack on all three. `enforcing` is a privileged create for the image
+`osl-authz-probe`, which does not exist:
 the plugin refuses it and logs a `DENY` line a minute, which is the monitor and not an attack. A host whose file is
 missing raises no alert. The directory comes from osl-prometheus; the script exits 1 without it.
 
 To remove the plugin, set the gate to `false` with an override attribute, let Chef converge (it drops the key, reloads
-dockerd, deletes the drop-in and removes the metrics timer, script and file), then remove the package. An EL10 s390x host fails its converge until the repo
-carries an EL10 s390x package. ``node['osl-docker']['authz']['repo_baseurl']`` adds an optional staging yum repo for a build
-not yet published; no kitchen suite sets it now and production nodes never do.
+dockerd, deletes the drop-ins and removes the metrics timer, script and file), then remove the package.
+
+The repo carries EL9 and EL10 packages for x86_64, aarch64, ppc64le and s390x, except EL10 s390x. An EL10 s390x host
+fails its converge until the repo has that package, and an EL8 host has none at all. No kitchen suite sets
+``repo_baseurl`` now.
 
 Resources
 ---------

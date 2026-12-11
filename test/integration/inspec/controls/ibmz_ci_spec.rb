@@ -117,8 +117,8 @@ control 'ibmz-ci-authz' do
     its('exit_status') { should eq 0 }
   end
 
-  # -if: without it ausearch reads stdin, which blocks on InSpec's ssh session
-  describe command('ausearch -m avc -ts boot -if /var/log/audit/audit.log 2>&1 | grep -c osl-docker-authz') do
+  # -if: without it ausearch reads stdin, which blocks on InSpec's ssh session; the kernel cuts comm to 15 characters
+  describe command('ausearch -m avc -ts boot -if /var/log/audit/audit.log 2>&1 | grep -c osl-docker-auth') do
     its('stdout.to_i') { should eq 0 }
   end
 end

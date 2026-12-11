@@ -99,7 +99,7 @@ describe 'osl-docker::authz' do
         it { expect { chef_run }.to raise_error(/must be included before osl-docker::default/) }
       end
 
-      context 'kitchen staging repo' do
+      context 'optional staging repo' do
         cached(:chef_run) do
           ChefSpec::SoloRunner.new(p) do |node|
             node.normal['osl-docker']['authz']['enabled'] = true
