@@ -100,13 +100,13 @@ end
 
 systemd_unit 'docker.service' do
   action :nothing
-  only_if { node.run_state['osl_docker_daemon_plan'][:reload] && osl_docker_active? }
+  only_if { node.run_state.dig('osl_docker_daemon_plan', :reload) }
 end
 
 ruby_block 'daemon_json_restart' do
   action :nothing
   block {}
-  only_if { node.run_state['osl_docker_daemon_plan'][:restart] }
+  only_if { node.run_state.dig('osl_docker_daemon_plan', :restart) }
   notifies :restart, 'docker_service[default]'
 end
 

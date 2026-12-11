@@ -29,6 +29,22 @@ describe 'osl-docker::default' do
     end
   end
 
+  context 'no plan was made' do
+    it 'reloads and restarts nothing' do
+      chef_run.node.run_state.delete('osl_docker_daemon_plan')
+      expect(chef_run.systemd_unit('docker.service').only_if.first.continue?).to be_falsey
+      expect(chef_run.ruby_block('daemon_json_restart').only_if.first.continue?).to be_falsey
+    end
+  end
+
+  context 'a reload and a restart are planned' do
+    it 'runs both' do
+      chef_run.node.run_state['osl_docker_daemon_plan'] = { reload: true, restart: true }
+      expect(chef_run.systemd_unit('docker.service').only_if.first.continue?).to be true
+      expect(chef_run.ruby_block('daemon_json_restart').only_if.first.continue?).to be true
+    end
+  end
+
   context 'the plugin does not answer' do
     before do
       allow(UNIXSocket).to receive(:open).with('/run/osl-docker-authz/authz.sock').and_raise(Errno::ENOENT)

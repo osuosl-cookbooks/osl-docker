@@ -18,6 +18,10 @@
 
 # Include before osl-docker::default: the plugin socket must answer before default.rb writes daemon.json
 if node['osl-docker']['authz']['enabled']
+  if run_context.loaded_recipe?('osl-docker::default')
+    raise 'osl-docker::authz must be included before osl-docker::default, or daemon.json has no authorization-plugins'
+  end
+
   include_recipe 'yum-osuosl'
 
   # dnf stops at an unimported key; nothing from the osuosl repo has been installed on these guests yet. The
@@ -43,6 +47,23 @@ if node['osl-docker']['authz']['enabled']
 
   systemd_unit 'osl-docker-authz.socket' do
     action [:enable, :start]
+  end
+
+  systemd_unit 'osl-docker-authz.service' do
+    action :nothing
+  end
+
+  # The shipped unit has no root flag; another root is a drop-in that resets ExecStart
+  workspace_root = node['osl-docker']['authz']['workspace_root']
+  osl_systemd_unit_drop_in 'workspace-root' do
+    unit_name 'osl-docker-authz.service'
+    content <<~EOC
+      [Service]
+      ExecStart=
+      ExecStart=/usr/sbin/osl-docker-authz -workspace-root #{workspace_root}
+    EOC
+    action workspace_root == '/home/alfred/jenkins/workspace' ? :delete : :create
+    notifies :restart, 'systemd_unit[osl-docker-authz.service]'
   end
 
   # Sorts after the 'ldap' drop-in, which resets After=. Wants= and not Requires=, so restarting the socket
@@ -92,6 +113,11 @@ if node['osl-docker']['authz']['enabled']
   node.default['osl-docker']['daemon']['authorization-plugins'] = %w(osl-authz)
 else
   # Gate off: default.rb drops the key from daemon.json and reloads dockerd, then the package may go
+  osl_systemd_unit_drop_in 'workspace-root' do
+    unit_name 'osl-docker-authz.service'
+    action :delete
+  end
+
   osl_systemd_unit_drop_in 'osl-authz' do
     unit_name 'docker.service'
     action :delete

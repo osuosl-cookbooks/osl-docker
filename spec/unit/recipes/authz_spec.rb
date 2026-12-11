@@ -66,6 +66,39 @@ describe 'osl-docker::authz' do
         end
       end
 
+      it do
+        is_expected.to delete_osl_systemd_unit_drop_in('workspace-root').with(unit_name: 'osl-docker-authz.service')
+      end
+      it { is_expected.to_not create_osl_systemd_unit_drop_in('workspace-root') }
+
+      context 'another workspace root' do
+        cached(:chef_run) do
+          ChefSpec::SoloRunner.new(p) do |node|
+            node.normal['osl-docker']['authz']['enabled'] = true
+            node.normal['osl-docker']['authz']['workspace_root'] = '/srv/jenkins/workspace'
+          end.converge(described_recipe)
+        end
+        it do
+          is_expected.to create_osl_systemd_unit_drop_in('workspace-root').with(
+            unit_name: 'osl-docker-authz.service',
+            content: "[Service]\nExecStart=\nExecStart=/usr/sbin/osl-docker-authz -workspace-root /srv/jenkins/workspace\n"
+          )
+        end
+        it do
+          expect(chef_run.osl_systemd_unit_drop_in('workspace-root')).to \
+            notify('systemd_unit[osl-docker-authz.service]').to(:restart).delayed
+        end
+      end
+
+      context 'osl-docker::default was included first' do
+        cached(:chef_run) do
+          ChefSpec::SoloRunner.new(p) do |node|
+            node.normal['osl-docker']['authz']['enabled'] = true
+          end.converge('osl-docker::default', described_recipe)
+        end
+        it { expect { chef_run }.to raise_error(/must be included before osl-docker::default/) }
+      end
+
       context 'kitchen staging repo' do
         cached(:chef_run) do
           ChefSpec::SoloRunner.new(p) do |node|
@@ -86,6 +119,9 @@ describe 'osl-docker::authz' do
           ChefSpec::SoloRunner.new(p).converge(described_recipe)
         end
         it { is_expected.to delete_osl_systemd_unit_drop_in('osl-authz').with(unit_name: 'docker.service') }
+        it do
+          is_expected.to delete_osl_systemd_unit_drop_in('workspace-root').with(unit_name: 'osl-docker-authz.service')
+        end
         it { is_expected.to_not upgrade_package('osl-docker-authz') }
         it { is_expected.to stop_systemd_unit('osl-docker-authz-metrics.timer') }
         it { is_expected.to disable_systemd_unit('osl-docker-authz-metrics.timer') }
