@@ -30,16 +30,21 @@ edit_resource!(:osl_firewall_docker, 'osl-docker') do
 end
 
 # An unchanged template triggers no reload, so ask dockerd: reload once if it allows a privileged create, then
-# fail if it still does, rather than leave the guest unprotected and green.
+# fail if it still does. A queued restart loads the key itself, and a plugin that does not answer must not be reloaded.
 ruby_block 'docker_authz_reload' do
-  block {}
-  only_if { node['osl-docker']['authz']['enabled'] && osl_docker_active? && !osl_docker_authz_enforcing?(10) }
-  notifies :reload, 'systemd_unit[docker.service]', :immediately
+  block { Mixlib::ShellOut.new('systemctl', 'reload', 'docker').run_command.error! }
+  only_if do
+    node['osl-docker']['authz']['enabled'] && !node.run_state.dig('osl_docker_daemon_plan', :restart) &&
+      osl_docker_active? && !osl_docker_authz_enforcing?(10) && osl_docker_authz_probe
+  end
 end
 
 ruby_block 'docker_authz_enforced' do
   block { raise 'dockerd does not enforce osl-docker-authz: a privileged create was not refused' }
-  only_if { node['osl-docker']['authz']['enabled'] && osl_docker_active? && !osl_docker_authz_enforcing?(10) }
+  only_if do
+    node['osl-docker']['authz']['enabled'] && !node.run_state.dig('osl_docker_daemon_plan', :restart) &&
+      osl_docker_active? && !osl_docker_authz_enforcing?(10)
+  end
 end
 
 # The Jenkins agents log in as alfred (created by osl-jenkins::default). Docker access is root-equivalent on the guest,

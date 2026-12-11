@@ -34,7 +34,7 @@ describe 'osl-docker::ibmz_ci' do
         )
       end
       it { expect(chef_run).to include_recipe('osl-docker::authz') }
-      it { expect(chef_run.ruby_block('docker_authz_reload')).to notify('systemd_unit[docker.service]').to(:reload).immediately }
+      it { expect(chef_run.ruby_block('docker_authz_reload')).to_not notify('systemd_unit[docker.service]') }
       it { expect(chef_run).to_not run_ruby_block('docker_authz_enforced') }
       it 'checks enforcement after docker_service and before anything else can start jobs' do
         names = chef_run.resource_collection.all_resources.map(&:to_s)
@@ -99,6 +99,47 @@ describe 'osl-docker::ibmz_ci' do
         end
         it do
           expect(chef_run).to_not run_execute('docker volume create --label preserve=true ccache')
+        end
+      end
+      context 'dockerd is active but allows a privileged create' do
+        cached(:chef_run) do
+          ChefSpec::SoloRunner.new(p).converge(described_recipe)
+        end
+        before do
+          # osl_docker_authz_enforcing? waits 10 s; a fake clock that sleep advances keeps the spec fast
+          now = Time.now
+          allow(Time).to receive(:now) { now }
+          allow_any_instance_of(Chef::Resource::RubyBlock).to receive(:sleep) { |_, secs| now += secs }
+          %w(ruby_block[docker_authz_reload] ruby_block[docker_authz_enforced]).each do |r_name|
+            stubs_for_resource(r_name) do |r|
+              allow(r).to receive_shell_out('systemctl', 'is-active', '--quiet', 'docker', exitstatus: 0)
+            end
+          end
+          plugin = double('plugin socket', write: nil, read: 'HTTP/1.0 200 OK {"Implements": ["authz"]}')
+          allow(UNIXSocket).to receive(:open).and_call_original
+          allow(UNIXSocket).to receive(:open).with('/run/osl-docker-authz/authz.sock').and_yield(plugin)
+          allow(UNIXSocket).to receive(:open).with('/var/run/docker.sock').and_raise(Errno::ENOENT)
+        end
+        it { expect(chef_run).to run_ruby_block('docker_authz_reload') }
+        it { expect(chef_run).to run_ruby_block('docker_authz_enforced') }
+        context 'the plugin does not answer' do
+          cached(:chef_run) do
+            ChefSpec::SoloRunner.new(p).converge(described_recipe)
+          end
+          before do
+            allow(UNIXSocket).to receive(:open).with('/run/osl-docker-authz/authz.sock').and_raise(Errno::ENOENT)
+          end
+          it { expect(chef_run).to_not run_ruby_block('docker_authz_reload') }
+          it { expect(chef_run).to run_ruby_block('docker_authz_enforced') }
+        end
+        context 'a restart is already queued' do
+          cached(:chef_run) do
+            ChefSpec::SoloRunner.new(p) do |node|
+              node.run_state['osl_docker_daemon_plan'] = { restart: true, reload: false, authz: true }
+            end.converge(described_recipe)
+          end
+          it { expect(chef_run).to_not run_ruby_block('docker_authz_reload') }
+          it { expect(chef_run).to_not run_ruby_block('docker_authz_enforced') }
         end
       end
     end
