@@ -45,6 +45,20 @@ describe 'osl-docker::default' do
     end
   end
 
+  context 'the gate turns off while the plugin does not answer' do
+    before do
+      chef_run.node.run_state['osl_docker_daemon_json'] = '{"authorization-plugins":["osl-authz"]}'
+      allow(File).to receive(:read).with(path).and_return('{}')
+      allow(UNIXSocket).to receive(:open).with('/run/osl-docker-authz/authz.sock').and_raise(Errno::ENOENT)
+    end
+
+    it 'plans the reload that drops the key and does not fail' do
+      expect(File).to_not receive(:write)
+      expect { plan_block.call }.to_not raise_error
+      expect(chef_run.node.run_state['osl_docker_daemon_plan']).to eq(restart: false, reload: true, authz: true)
+    end
+  end
+
   context 'the plugin does not answer' do
     before do
       allow(UNIXSocket).to receive(:open).with('/run/osl-docker-authz/authz.sock').and_raise(Errno::ENOENT)
