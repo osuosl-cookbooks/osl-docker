@@ -147,3 +147,28 @@ control 'ibmz-ci-noauthz' do
     its('exit_status') { should eq 0 }
   end
 end
+
+control 'ibmz-ci-reload' do
+  describe json('/etc/docker/daemon.json') do
+    its('authorization-plugins') { should eq %w(osl-authz) }
+  end
+
+  # The gate turned on between two converges: dockerd was reloaded, not restarted
+  describe command('systemctl show docker -p MainPID -p ActiveEnterTimestamp') do
+    its('stdout') { should eq file('/var/lib/docker_test_reload_start').content }
+  end
+
+  # docker info shows only the startup config after a reload, so prove it by the refusals
+  describe command("su -s /bin/sh -c 'docker run --rm --privileged -u 10000:10000 hello-world' alfred 2>&1") do
+    its('exit_status') { should_not eq 0 }
+    its('stdout') { should match(/authorization denied by plugin osl-authz/) }
+  end
+
+  describe command(%q(curl -s -o /dev/null -w '%{http_code}' --unix-socket /var/run/docker.sock -X POST -H 'Content-Type: application/json' -d '{"Image":"hello-world","User":"10000","HostConfig":{"Privileged":true}}' http://localhost/v1.45/containers/create)) do
+    its('stdout') { should eq '403' }
+  end
+
+  describe command("su -s /bin/sh -c 'docker run --rm -u 10000:10000 hello-world' alfred 2>&1") do
+    its('exit_status') { should eq 0 }
+  end
+end
