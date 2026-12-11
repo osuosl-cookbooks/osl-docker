@@ -1,4 +1,7 @@
 require 'etc'
+require 'json'
+require 'socket'
+require 'timeout'
 
 module OslDocker
   module Cookbook
@@ -152,6 +155,86 @@ module OslDocker
       def osl_docker_kernel_ra?(iface)
         path = "/proc/sys/net/ipv6/conf/#{iface}/accept_ra"
         ::File.exist?(path) && ::File.read(path).strip != '0'
+      end
+
+      # What a daemon.json rewrite needs from dockerd. Only the authorization-plugins key can be loaded by a
+      # SIGHUP, so any other change keeps the restart. A missing or unparsable old file restarts, as before.
+      def osl_docker_daemon_json_plan(before, after)
+        return { restart: true, reload: false, authz: false } if before.nil?
+        key = 'authorization-plugins'
+        old = JSON.parse(before)
+        new = JSON.parse(after)
+        authz = old[key] != new[key]
+        other = old.reject { |k, _| k == key } != new.reject { |k, _| k == key }
+        { restart: other, reload: authz && !other, authz: authz }
+      rescue JSON::ParserError
+        { restart: true, reload: false, authz: false }
+      end
+
+      def osl_docker_authz_key?(json)
+        JSON.parse(json).key?('authorization-plugins')
+      rescue JSON::ParserError
+        false
+      end
+
+      # dockerd calls Fatal when a configured plugin does not answer, so ask the way it does before it is told to
+      def osl_docker_authz_probe(sock = '/run/osl-docker-authz/authz.sock')
+        Timeout.timeout(5) do
+          UNIXSocket.open(sock) do |s|
+            s.write("POST /Plugin.Activate HTTP/1.0\r\nHost: plugin\r\nContent-Length: 0\r\n\r\n")
+            s.read.include?('"authz"')
+          end
+        end
+      rescue SystemCallError, Timeout::Error, IOError
+        false
+      end
+
+      # A later dockerd restart must not read a plugin that is not answering
+      def osl_docker_strip_authz_key(path)
+        config = JSON.parse(::File.read(path))
+        config.delete('authorization-plugins')
+        ::File.write(path, JSON.pretty_generate(config) + "\n")
+      end
+
+      # A refused privileged create proves the plugin loaded; `docker info` shows only the startup config, not a SIGHUP.
+      # The probe image does not exist, so an allowed create is a 404 and nothing is made.
+      def osl_docker_authz_enforcing?(wait = 0)
+        deadline = Time.now + wait
+        loop do
+          return true if osl_docker_authz_denies_privileged?
+          return false if Time.now >= deadline
+          sleep 1
+        end
+      end
+
+      def osl_docker_authz_denies_privileged?
+        body = '{"Image":"osl-authz-probe","User":"10000","HostConfig":{"Privileged":true}}'
+        Timeout.timeout(5) do
+          UNIXSocket.open('/var/run/docker.sock') do |s|
+            s.write("POST /containers/create HTTP/1.0\r\nHost: docker\r\nContent-Type: application/json\r\n" \
+                    "Content-Length: #{body.bytesize}\r\n\r\n#{body}")
+            s.read.match?(%r{\AHTTP/1\.[01] 403 })
+          end
+        end
+      rescue SystemCallError, Timeout::Error, IOError
+        false
+      end
+
+      def osl_docker_active?
+        shell_out('systemctl', 'is-active', '--quiet', 'docker').exitstatus == 0
+      rescue Errno::ENOENT
+        false
+      end
+
+      # The OSL repo signing key (RPM-GPG-KEY-osuosl-2024) as rpm names it once imported
+      def osl_docker_authz_gpg_pubkey
+        'gpg-pubkey-7a5492aa'
+      end
+
+      def osl_docker_authz_key_imported?
+        shell_out('rpm', '-q', osl_docker_authz_gpg_pubkey).exitstatus == 0
+      rescue Errno::ENOENT
+        false
       end
 
       def osl_dockerd_path

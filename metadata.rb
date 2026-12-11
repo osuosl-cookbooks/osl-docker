@@ -16,6 +16,7 @@ depends 'osl-gpu'
 depends 'osl-repos'
 depends 'osl-resources'
 depends 'osl-selinux'
+depends 'yum-osuosl'
 
 supports 'almalinux', '~> 10.0'
 supports 'almalinux', '~> 9.0'
