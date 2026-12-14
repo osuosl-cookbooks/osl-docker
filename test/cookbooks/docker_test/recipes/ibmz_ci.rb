@@ -3,3 +3,8 @@ user 'alfred' do
   shell '/bin/bash'
   manage_home true
 end
+
+# osl-prometheus creates this on the real guests; the authz metrics script needs it
+directory '/var/lib/node_exporter' do
+  recursive true
+end

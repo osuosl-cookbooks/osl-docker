@@ -60,5 +60,9 @@ end
 shared_context 'common_stubs' do
   before do
     stub_command('iptables -C INPUT -j REJECT --reject-with icmp-host-prohibited 2>/dev/null').and_return(true)
+    # A workstation's own daemon.json must not decide what the recipe plans; specs that need one stub it
+    allow(File).to receive(:exist?).and_call_original
+    allow(File).to receive(:read).and_call_original
+    allow(File).to receive(:exist?).with('/etc/docker/daemon.json').and_return(false)
   end
 end

@@ -135,10 +135,50 @@ suites:
       - debian-12
       - debian-13
       - ubuntu-24.04
+      - almalinux-8
     verifier:
       controls:
         - default
         - ibmz-ci
+        - ibmz-ci-authz
+        - selinux
+  # Converges with the plugin, then with the gate off: dockerd must reload, never restart
+  - name: ibmz_ci_noauthz
+    run_list:
+      - recipe[docker_test::ibmz_ci]
+      - recipe[docker_test::authz_rollback]
+      - recipe[osl-docker::ibmz_ci]
+    driver_config:
+      server_name: ibmz_ci_noauthz
+    provisioner:
+      multiple_converge: 3
+    excludes:
+      - debian-12
+      - debian-13
+      - ubuntu-24.04
+      - almalinux-8
+    verifier:
+      controls:
+        - ibmz-ci-noauthz
+        - selinux
+  # Converges with the gate off, then on: dockerd must load the plugin by reload, never restart
+  - name: ibmz_ci_reload
+    run_list:
+      - recipe[docker_test::ibmz_ci]
+      - recipe[docker_test::authz_reload]
+      - recipe[osl-docker::ibmz_ci]
+    driver_config:
+      server_name: ibmz_ci_reload
+    provisioner:
+      multiple_converge: 3
+    excludes:
+      - debian-12
+      - debian-13
+      - ubuntu-24.04
+      - almalinux-8
+    verifier:
+      controls:
+        - ibmz-ci-reload
         - selinux
   - name: workstation
     run_list:

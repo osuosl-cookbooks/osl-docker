@@ -498,4 +498,154 @@ RSpec.describe OslDocker::Cookbook::Helpers do
       end
     end
   end
+
+  describe '#osl_docker_daemon_json_plan' do
+    let(:base) { { 'experimental' => true, 'dns' => %w(1.1.1.1) } }
+    let(:authz) { base.merge('authorization-plugins' => %w(osl-authz)) }
+
+    it 'restarts when the file did not exist' do
+      expect(subject.osl_docker_daemon_json_plan(nil, JSON.generate(base))).to eq(restart: true, reload: false, authz: false)
+    end
+
+    it 'does nothing for an identical config' do
+      expect(subject.osl_docker_daemon_json_plan(JSON.generate(base), JSON.pretty_generate(base))).to eq(restart: false, reload: false, authz: false)
+    end
+
+    it 'reloads when only the authorization plugin is added' do
+      expect(subject.osl_docker_daemon_json_plan(JSON.generate(base), JSON.generate(authz))).to eq(restart: false, reload: true, authz: true)
+    end
+
+    it 'reloads when only the authorization plugin is removed' do
+      expect(subject.osl_docker_daemon_json_plan(JSON.generate(authz), JSON.generate(base))).to eq(restart: false, reload: true, authz: true)
+    end
+
+    it 'restarts when another key changes alongside the plugin' do
+      changed = authz.merge('dns' => %w(8.8.8.8))
+      expect(subject.osl_docker_daemon_json_plan(JSON.generate(base), JSON.generate(changed))).to eq(restart: true, reload: false, authz: true)
+    end
+
+    it 'restarts when another key changes without the plugin' do
+      changed = base.merge('experimental' => false)
+      expect(subject.osl_docker_daemon_json_plan(JSON.generate(base), JSON.generate(changed))).to eq(restart: true, reload: false, authz: false)
+    end
+
+    it 'restarts when the old file does not parse' do
+      expect(subject.osl_docker_daemon_json_plan('{oops', JSON.generate(base))).to eq(restart: true, reload: false, authz: false)
+    end
+  end
+
+  describe '#osl_docker_authz_key?' do
+    it { expect(subject.osl_docker_authz_key?('{"authorization-plugins":["osl-authz"]}')).to be true }
+    it { expect(subject.osl_docker_authz_key?('{"experimental":true}')).to be false }
+    it { expect(subject.osl_docker_authz_key?('{oops')).to be false }
+  end
+
+  describe '#osl_docker_authz_probe' do
+    let(:dir) { Dir.mktmpdir }
+    let(:sock) { File.join(dir, 'authz.sock') }
+    after { FileUtils.rm_rf(dir) }
+
+    def serve(reply)
+      server = UNIXServer.new(sock)
+      Thread.new do
+        client = server.accept
+        client.readpartial(1024)
+        client.write(reply)
+        client.close
+        server.close
+      end
+    end
+
+    it 'is true when the plugin implements authz' do
+      serve("HTTP/1.0 200 OK\r\n\r\n{\"Implements\":[\"authz\"]}")
+      expect(subject.osl_docker_authz_probe(sock)).to be true
+    end
+
+    it 'is false when the reply does not name authz' do
+      serve("HTTP/1.0 200 OK\r\n\r\n{\"Implements\":[]}")
+      expect(subject.osl_docker_authz_probe(sock)).to be false
+    end
+
+    it 'is false when nothing listens' do
+      expect(subject.osl_docker_authz_probe(sock)).to be false
+    end
+  end
+
+  describe '#osl_docker_strip_authz_key' do
+    it 'removes the key and keeps the rest' do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, 'daemon.json')
+        File.write(path, JSON.generate('experimental' => true, 'authorization-plugins' => %w(osl-authz)))
+        subject.osl_docker_strip_authz_key(path)
+        expect(JSON.parse(File.read(path))).to eq('experimental' => true)
+      end
+    end
+  end
+
+  describe '#osl_docker_active?' do
+    it 'is true when systemctl says docker is active' do
+      allow(subject).to receive(:shell_out).with('systemctl', 'is-active', '--quiet', 'docker').and_return(double(exitstatus: 0))
+      expect(subject.osl_docker_active?).to be true
+    end
+
+    it 'is false when docker is not active' do
+      allow(subject).to receive(:shell_out).with('systemctl', 'is-active', '--quiet', 'docker').and_return(double(exitstatus: 3))
+      expect(subject.osl_docker_active?).to be false
+    end
+
+    it 'is false without systemctl' do
+      allow(subject).to receive(:shell_out).and_raise(Errno::ENOENT)
+      expect(subject.osl_docker_active?).to be false
+    end
+  end
+
+  describe '#osl_docker_authz_key_imported?' do
+    it 'is true when rpm knows the key' do
+      allow(subject).to receive(:shell_out).with('rpm', '-q', 'gpg-pubkey-7a5492aa').and_return(double(exitstatus: 0))
+      expect(subject.osl_docker_authz_key_imported?).to be true
+    end
+
+    it 'is false when rpm does not' do
+      allow(subject).to receive(:shell_out).with('rpm', '-q', 'gpg-pubkey-7a5492aa').and_return(double(exitstatus: 1))
+      expect(subject.osl_docker_authz_key_imported?).to be false
+    end
+  end
+
+  describe '#osl_docker_authz_denies_privileged?' do
+    it 'is false when dockerd is not listening' do
+      stub_const('UNIXSocket', Class.new { define_singleton_method(:open) { |*| raise Errno::ENOENT } })
+      expect(subject.osl_docker_authz_denies_privileged?).to be false
+    end
+
+    {
+      "HTTP/1.0 403 Forbidden\r\n\r\n{\"message\":\"authorization denied by plugin osl-authz\"}" => true,
+      "HTTP/1.0 404 Not Found\r\n\r\n{\"message\":\"No such image\"}" => false,
+      "HTTP/1.0 201 Created\r\n\r\n{}" => false,
+    }.each do |reply, expected|
+      it "is #{expected} for #{reply[/\d{3}/]}" do
+        sock = double('sock', write: nil, read: reply)
+        stub_const('UNIXSocket', Class.new { define_singleton_method(:open) { |*, &blk| blk.call(sock) } })
+        expect(subject.osl_docker_authz_denies_privileged?).to be expected
+      end
+    end
+  end
+
+  describe '#osl_docker_authz_enforcing?' do
+    it 'is true as soon as the probe is refused' do
+      allow(subject).to receive(:osl_docker_authz_denies_privileged?).and_return(true)
+      expect(subject.osl_docker_authz_enforcing?(5)).to be true
+    end
+
+    it 'does not wait when no wait is given' do
+      allow(subject).to receive(:osl_docker_authz_denies_privileged?).and_return(false)
+      expect(subject).to_not receive(:sleep)
+      expect(subject.osl_docker_authz_enforcing?).to be false
+    end
+
+    it 'keeps polling until the deadline' do
+      allow(subject).to receive(:osl_docker_authz_denies_privileged?).and_return(false, false, true)
+      allow(subject).to receive(:sleep)
+      expect(subject.osl_docker_authz_enforcing?(5)).to be true
+    end
+  end
 end

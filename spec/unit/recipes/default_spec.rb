@@ -12,9 +12,7 @@ describe 'osl-docker::default' do
       let(:accept_ra) { "1\n" }
 
       before do
-        allow(File).to receive(:exist?).and_call_original
         allow(File).to receive(:exist?).with('/proc/sys/net/ipv6/conf/eth0/accept_ra').and_return(true)
-        allow(File).to receive(:read).and_call_original
         allow(File).to receive(:read).with('/proc/sys/net/ipv6/conf/eth0/accept_ra').and_return(accept_ra)
       end
 
@@ -95,7 +93,11 @@ describe 'osl-docker::default' do
           }
         )
       end
-      it { expect(chef_run.template('/etc/docker/daemon.json')).to notify('docker_service[default]').to(:restart) }
+      it { expect(chef_run.template('/etc/docker/daemon.json')).to notify('ruby_block[daemon_json_plan]').to(:run).immediately }
+      it { expect(chef_run.ruby_block('daemon_json_plan')).to notify('systemd_unit[docker.service]').to(:reload).immediately }
+      it { expect(chef_run.ruby_block('daemon_json_plan')).to notify('ruby_block[daemon_json_restart]').to(:run).immediately }
+      it { expect(chef_run.ruby_block('daemon_json_restart')).to notify('docker_service[default]').to(:restart) }
+      it { expect(chef_run).to_not render_file('/etc/docker/daemon.json').with_content(/authorization-plugins/) }
 
       # Debian's package starts dockerd on install, so the config must be in place first
       it 'writes daemon.json before docker_service installs Docker' do
@@ -339,7 +341,6 @@ describe 'osl-docker::default' do
 
       context 'Enable TLS' do
         before do
-          allow(File).to receive(:exist?).and_call_original
           allow(File).to receive(:exist?).with('/etc/docker/ssl/key.pem').and_return(true)
         end
 
@@ -443,7 +444,6 @@ describe 'osl-docker::default on the nftables firewall backend' do
       include_context 'common_stubs'
 
       before do
-        allow(File).to receive(:exist?).and_call_original
         allow(File).to receive(:exist?).with('/proc/sys/net/ipv6/conf/eth0/accept_ra').and_return(false)
       end
 
