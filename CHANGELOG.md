@@ -3,6 +3,10 @@ osl-docker CHANGELOG
 This file is used to list changes made in each version of the
 osl-docker cookbook.
 
+5.3.0 (2026-12-14)
+------------------
+- Run a default-deny Docker authorization plugin on ibmz_ci guests
+
 5.2.0 (2026-12-08)
 ------------------
 - Add alfred to the docker group on ibmz_ci hosts
