@@ -1,0 +1,17 @@
+#!/bin/bash
+# Managed by Chef! Changes will be overwritten.
+
+# Clear what CI jobs leave on the rootless daemon; cron sets DOCKER_HOST.
+set -u
+
+limit=$(date -d '12 hours ago' +%s)
+docker ps -aq | while read -r id; do
+  created=$(docker inspect -f '{{.Created}}' "$id") || continue
+  if [ "$(date -d "$created" +%s)" -lt "$limit" ]; then
+    docker rm -f -v "$id"
+  fi
+done
+
+docker volume prune -a -f
+docker image prune -f
+docker builder prune -f --filter until=168h
