@@ -3,6 +3,10 @@ osl-docker CHANGELOG
 This file is used to list changes made in each version of the
 osl-docker cookbook.
 
+5.4.0 (2026-12-30)
+------------------
+- Add a rootless dockerd for the Strimzi s390x CI
+
 5.3.0 (2026-12-14)
 ------------------
 - Run a default-deny Docker authorization plugin on ibmz_ci guests
