@@ -45,6 +45,23 @@ describe 'osl-docker::default' do
     end
   end
 
+  context 'userns-remap changes along with another key' do
+    let(:restart) { chef_run.ruby_block('daemon_json_restart').only_if.first }
+    let(:plan) { { restart: true, reload: false, authz: false, userns: true } }
+
+    it 'leaves the restart to the recipe that manages userns-remap' do
+      chef_run.node.run_state['osl_docker_daemon_plan'] = plan
+      chef_run.node.run_state['osl_docker_userns_managed'] = true
+      expect(restart.continue?).to be_falsey
+      chef_run.node.run_state.delete('osl_docker_userns_managed')
+    end
+
+    it 'restarts where nothing else would' do
+      chef_run.node.run_state['osl_docker_daemon_plan'] = plan
+      expect(restart.continue?).to be true
+    end
+  end
+
   context 'the gate turns off while the plugin does not answer' do
     before do
       chef_run.node.run_state['osl_docker_daemon_json'] = '{"authorization-plugins":["osl-authz"]}'

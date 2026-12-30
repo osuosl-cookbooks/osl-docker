@@ -1,0 +1,86 @@
+#!/opt/cinc/embedded/bin/ruby
+# frozen_string_literal: true
+# Managed by Chef! Changes will be overwritten.
+
+# dockerd maps userns-remap ranges in file order, and useradd re-sorts /etc/subuid and subgid, so this puts
+# the remap user's lines back in order. docker.service runs it before every start.
+
+require 'etc'
+require 'optparse'
+
+module OslDockerUsernsSubids
+  COUNT = 65_536
+
+  # Container root is base; the passed-through id keeps its own number; the rest follows base
+  def self.ranges(base, id)
+    raise ArgumentError, "id #{id} must be between 1 and #{COUNT - 2}" unless id.between?(1, COUNT - 2)
+    [[base, id], [id, 1], [base + id + 1, COUNT - 1 - id]]
+  end
+
+  def self.owned(lines, names)
+    lines.select { |l| names.include?(l.split(':').first) }
+  end
+
+  def self.wanted(remap_user, base, id)
+    ranges(base, id).map { |start, count| "#{remap_user}:#{start}:#{count}\n" }
+  end
+
+  def self.overlap(lines, names, base, id)
+    (lines - owned(lines, names)).find do |line|
+      _, start, count = line.strip.split(':')
+      next false unless count
+      ranges(base, id).any? { |s, c| start.to_i < s + c && s < start.to_i + count.to_i }
+    end
+  end
+
+  def self.read(path)
+    File.exist?(path) ? File.readlines(path).map { |l| l.end_with?("\n") ? l : "#{l}\n" } : []
+  end
+
+  def self.write(path, content)
+    tmp = "#{path}.osl-docker.#{Process.pid}"
+    File.write(tmp, content)
+    File.chmod(0o644, tmp)
+    File.rename(tmp, path)
+  ensure
+    File.unlink(tmp) if tmp && File.exist?(tmp)
+  end
+
+  # True when the file already holds the lines in order; otherwise writes them unless check is set
+  def self.apply(path, names, remap_user, base, id, check: false)
+    lines = read(path)
+    want = wanted(remap_user, base, id)
+    clash = overlap(lines, names, base, id)
+    raise "#{path}: #{clash.strip} overlaps the ids #{remap_user} needs" if clash
+    return true if owned(lines, names) == want
+    write(path, (lines - owned(lines, names) + want).join) unless check
+    false
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  options = { subuid: '/etc/subuid', subgid: '/etc/subgid', check: false }
+  OptionParser.new do |o|
+    o.banner = 'usage: osl-docker-userns-subids --remap-user=NAME --passthrough-user=NAME --base=ID [--check]'
+    o.on('--remap-user=NAME') { |v| options[:remap_user] = v }
+    o.on('--passthrough-user=NAME') { |v| options[:passthrough] = v }
+    o.on('--base=ID', Integer) { |v| options[:base] = v }
+    o.on('--check') { options[:check] = true }
+    o.on('--subuid=PATH') { |v| options[:subuid] = v }
+    o.on('--subgid=PATH') { |v| options[:subgid] = v }
+  end.parse!(ARGV)
+  abort 'osl-docker-userns-subids: --remap-user, --passthrough-user and --base are required' \
+    unless options.values_at(:remap_user, :passthrough, :base).all?
+
+  begin
+    pass = Etc.getpwnam(options[:passthrough])
+    remap = Etc.getpwnam(options[:remap_user])
+    names = [remap.name, remap.uid.to_s]
+    ordered = { options[:subuid] => pass.uid, options[:subgid] => pass.gid }.map do |path, id|
+      OslDockerUsernsSubids.apply(path, names, remap.name, options[:base], id, check: options[:check])
+    end
+    exit(1) if options[:check] && !ordered.all?
+  rescue ArgumentError, RuntimeError, SystemCallError => e
+    abort "osl-docker-userns-subids: #{e.message}"
+  end
+end

@@ -166,7 +166,9 @@ module OslDocker
         new = JSON.parse(after)
         authz = old[key] != new[key]
         other = old.reject { |k, _| k == key } != new.reject { |k, _| k == key }
-        { restart: other, reload: authz && !other, authz: authz }
+        plan = { restart: other, reload: authz && !other, authz: authz }
+        plan[:userns] = true if old['userns-remap'] != new['userns-remap']
+        plan
       rescue JSON::ParserError
         { restart: true, reload: false, authz: false }
       end
@@ -274,6 +276,61 @@ module OslDocker
 
       def osl_docker_without_subids(path, user)
         ::File.foreach(path).reject { |line| line.start_with?("#{user}:") }.join
+      end
+
+      def osl_docker_userns_namespace
+        remap = node['osl-docker']['userns_remap']
+        remap['enabled'] ? "moby-#{remap['base']}.#{remap['base']}" : 'moby'
+      end
+
+      def osl_docker_userns_root
+        remap = node['osl-docker']['userns_remap']
+        root = node['osl-docker']['daemon']['data-root'] || '/var/lib/docker'
+        remap['enabled'] ? "#{root}/#{remap['base']}.#{remap['base']}" : root
+      end
+
+      def osl_docker_userns_command
+        remap = node['osl-docker']['userns_remap']
+        "/usr/local/sbin/osl-docker-userns-subids --remap-user=#{remap['user']} " \
+          "--passthrough-user=alfred --base=#{remap['base']}"
+      end
+
+      def osl_docker_userns_ordered?
+        shell_out("#{osl_docker_userns_command} --check").exitstatus == 0
+      rescue Errno::ENOENT
+        false
+      end
+
+      # moby namespaces other than `wanted` with a task. Containers in them would survive a remap change unremapped
+      # under live-restore, and `docker ps` would no longer list them.
+      def osl_docker_busy_namespaces(wanted)
+        list = shell_out('ctr', 'namespaces', 'ls', '-q')
+        return osl_docker_shim_namespaces(wanted) unless list.exitstatus == 0
+        others = list.stdout.split.grep(/\Amoby/) - [wanted]
+        others.reject { |ns| shell_out!('ctr', '-n', ns, 'tasks', 'ls', '-q').stdout.strip.empty? }
+      rescue Errno::ENOENT
+        []
+      end
+
+      # With containerd stopped only its shims show what still runs; rootless daemons' shims are not root's
+      def osl_docker_shim_namespaces(wanted)
+        shims = shell_out('pgrep', '-u', '0', '-af', 'containerd-shim').stdout
+        shims.scan(/ -namespace (moby\S*)/).flatten.uniq - [wanted]
+      end
+
+      def osl_docker_assert_drained(hint = nil)
+        busy = osl_docker_busy_namespaces(osl_docker_userns_namespace)
+        return if busy.empty?
+        raise "containers are running in containerd namespace #{busy.join(', ')}, so userns-remap cannot change; " \
+              "stop them first#{hint}"
+      end
+
+      # False when dockerd does not answer
+      def osl_docker_userns_mismatch?
+        info = shell_out('docker', 'info', '-f', '{{.DockerRootDir}}')
+        info.exitstatus == 0 && info.stdout.strip != osl_docker_userns_root
+      rescue Errno::ENOENT
+        false
       end
 
       # Kernels since 5.8 print hidepid=2 as hidepid=invisible

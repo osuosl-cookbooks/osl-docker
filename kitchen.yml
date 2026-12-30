@@ -24,6 +24,7 @@ verifier:
     client_only: false
     kernel_ra: false
     firewall_backend: iptables
+    userns: false
 
 suites:
   - name: default
@@ -228,6 +229,76 @@ suites:
     verifier:
       controls:
         - ibmz-ci-rootless-off
+        - selinux
+  # Container root remapped from the first converge, beside the rootless daemon: the state the guests end in
+  - name: ibmz_ci_userns
+    run_list:
+      - recipe[docker_test::ibmz_ci]
+      - recipe[docker_test::rootless]
+      - recipe[docker_test::userns]
+      - recipe[osl-docker::ibmz_ci]
+    driver_config:
+      server_name: ibmz_ci_userns
+    provisioner:
+      multiple_converge: 3
+    excludes:
+      - debian-12
+      - debian-13
+      - ubuntu-24.04
+      - almalinux-8
+    verifier:
+      controls:
+        - default
+        - ibmz-ci
+        - ibmz-ci-authz
+        - ibmz-ci-rootless
+        - ibmz-ci-userns
+        - selinux
+      inputs:
+        userns: true
+  # Converges without userns-remap, then with it, as an existing guest does
+  - name: ibmz_ci_userns_upgrade
+    run_list:
+      - recipe[docker_test::ibmz_ci]
+      - recipe[docker_test::userns_upgrade]
+      - recipe[osl-docker::ibmz_ci]
+    driver_config:
+      server_name: ibmz_ci_userns_upgrade
+    provisioner:
+      multiple_converge: 3
+    excludes:
+      - debian-12
+      - debian-13
+      - ubuntu-24.04
+      - almalinux-8
+    verifier:
+      controls:
+        - ibmz-ci
+        - ibmz-ci-authz
+        - ibmz-ci-userns
+        - ibmz-ci-userns-upgrade
+        - selinux
+      inputs:
+        userns: true
+  # Converges with userns-remap, then with it off
+  - name: ibmz_ci_userns_off
+    run_list:
+      - recipe[docker_test::ibmz_ci]
+      - recipe[docker_test::userns_rollback]
+      - recipe[osl-docker::ibmz_ci]
+    driver_config:
+      server_name: ibmz_ci_userns_off
+    provisioner:
+      multiple_converge: 3
+    excludes:
+      - debian-12
+      - debian-13
+      - ubuntu-24.04
+      - almalinux-8
+    verifier:
+      controls:
+        - ibmz-ci
+        - ibmz-ci-userns-off
         - selinux
   - name: workstation
     run_list:

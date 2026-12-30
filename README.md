@@ -35,6 +35,10 @@ Attributes
   value writes a drop-in that passes it to the plugin. Default: ``/home/alfred/jenkins/workspace``, the plugin's own
 - ``node['osl-docker']['authz']['repo_baseurl']`` -- An optional staging yum repo for a plugin build not yet published;
   production nodes never set it. Default: ``nil``
+- ``node['osl-docker']['userns_remap']['enabled']`` -- Turn on user namespace remapping in `osl-docker::userns_remap`,
+  which only `osl-docker::ibmz_ci` includes. Default: ``false``
+- ``node['osl-docker']['userns_remap']['user']`` (``dockremap``) and ``['base']`` (``1000000``) -- the account that
+  holds the subordinate ids, and the host uid container root becomes.
 
 For example, if you wish to set the package version you could do the following:
 
@@ -139,7 +143,7 @@ switched to nftables restarts Docker once for the `daemon.json` change; `--live-
 Installs `osl-docker-authz`, a Docker authorization plugin that refuses every API request outside a short allowlist,
 so a build user in the `docker` group cannot start a privileged container or mount the host. dockerd 29.x has no
 option that refuses `--privileged`. The plugin source and RPM live in `git.osuosl.org/rpms/osl-docker-authz`; its
-README lists exactly what is allowed (a non-root numeric user, no host namespaces, devices or capabilities, bind
+README lists exactly what is allowed (the workspace owner's numeric uid:gid, no host namespaces, devices or capabilities, bind
 mounts only from the Jenkins workspace tree, `workspace_root`, and the `ccache` volume).
 
 `osl-docker::ibmz_ci` includes this recipe before `osl-docker::default` and turns the gate on with
@@ -176,6 +180,40 @@ fails its converge until the repo has that package, and an EL8 host has none at 
 
 Resources
 ---------
+#### osl-docker::userns_remap
+
+Remaps the main dockerd's users (`userns-remap`), so root in a container is an unused host uid (`base`) while the
+Jenkins user `alfred` keeps its own uid and can still read and delete what its jobs write. `osl-docker::ibmz_ci`
+includes it; it does nothing until ``node['osl-docker']['userns_remap']['enabled']`` is `true`. `alfred` has to exist
+when it runs.
+
+dockerd maps the ranges in `/etc/subuid` and `/etc/subgid` in file order, and `useradd` re-sorts those files. A
+`docker.service` drop-in runs `/usr/local/sbin/osl-docker-userns-subids` before every start to put the lines back, and
+dockerd does not start if it cannot.
+
+The converge fails, before userns-remap writes anything, when the setting would differ from the containers that are
+running. Under `--live-restore` they would outlive the restart with the old mapping, and `docker ps` would not list
+them. If a container starts later in that converge, it still fails before the restart, but `daemon.json` already holds
+the change and the next dockerd restart applies it.
+
+Turning it on restarts dockerd once. It then keeps its data in `/var/lib/docker/<base>.<base>`, with the overlay2
+store, so images are pulled again and volumes start empty. Before the first host, check that no other user's range in
+`/etc/subuid` or `/etc/subgid` overlaps `base` to `base + 65535`. Roll it out one host at a time:
+
+1. Pause chef-client and the Jenkins node.
+2. Check `ctr -n moby tasks ls` lists nothing.
+3. Wipe the job workspaces: files real root made there can't be removed by a remapped job.
+4. Set the node attribute and converge.
+
+To turn it off, drain the host the same way, set the attribute to `false` and converge **before** reverting any cookbook
+pin: a release without this recipe switches back without checking for running containers. Once a role carries the
+setting, delete the node attributes used for the rollout.
+
+The old store stays. To reclaim it once the remap is proven, remove the images in containerd namespace `moby` (never
+`moby-<base>.<base>`) and the old `containers`, `image`, `volumes` and network directories directly under
+`/var/lib/docker` (never `<base>.<base>`). Turning the setting off after that pulls images again and recreates the
+`ccache` volume.
+
 #### osl-docker::rootless
 
 Runs a second, rootless dockerd for one CI account whose jobs need privileged containers or `docker build`, which the

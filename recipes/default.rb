@@ -103,10 +103,14 @@ systemd_unit 'docker.service' do
   only_if { node.run_state.dig('osl_docker_daemon_plan', :reload) }
 end
 
+# Where osl-docker::userns_remap is in the run, its caller restarts dockerd right after docker_service
 ruby_block 'daemon_json_restart' do
   action :nothing
   block {}
-  only_if { node.run_state.dig('osl_docker_daemon_plan', :restart) }
+  only_if do
+    node.run_state.dig('osl_docker_daemon_plan', :restart) &&
+      !(node.run_state['osl_docker_userns_managed'] && node.run_state.dig('osl_docker_daemon_plan', :userns))
+  end
   notifies :restart, 'docker_service[default]'
 end
 
