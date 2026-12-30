@@ -59,3 +59,6 @@ end
 execute 'docker volume create --label preserve=true ccache' do
   not_if { osl_docker_volume?('ccache') }
 end
+
+# Last, so that nothing the rootless account does can stop the checks above
+include_recipe 'osl-docker::rootless'

@@ -176,6 +176,52 @@ fails its converge until the repo has that package, and an EL8 host has none at 
 
 Resources
 ---------
+#### osl-docker::rootless
+
+Runs a second, rootless dockerd for one CI account whose jobs need privileged containers or `docker build`, which the
+authz plugin refuses on the main daemon. `osl-docker::ibmz_ci` includes it; it does nothing until
+``node['osl-docker']['rootless']['enabled']`` is `true`.
+
+**This daemon is outside the authz plugin.** It gives no root on the host, but whatever its account runs is not held to
+the plugin's allowlist. Use it only for a project that was granted that exception.
+
+Turned on, it:
+
+- creates the account (`strimzi`, uid 10010), with no `docker` group and no sudo, whose SSH key Chef manages in
+  `/etc/ssh/authorized_keys.d/` through an sshd `Match User` block (the account cannot add keys of its own);
+- enables lingering, delegates the cgroup controllers, limits the account's slice (`cpu_quota`, `memory_max`) and runs
+  `docker-rootless.service` (`slirp4netns` network, socket `/run/user/10010/docker.sock`, config
+  `/etc/docker-rootless/strimzi.json` with the main daemon's mirror, DNS and log limits);
+- publishes ports on loopback by default, on every network (a job can still ask for `0.0.0.0`);
+- prunes hourly (containers over 12 hours old, unused volumes, dangling images, week-old build cache) and weekly
+  (unused images over 30 days old);
+- removes `alfred`'s ranges from `/etc/subuid` and `/etc/subgid`, so the Jenkins user cannot start a rootless daemon;
+- mounts `/proc` with `hidepid=2`, so accounts see only their own processes. Members of `hidepid_users` (those that
+  exist), `systemd-logind` and the account's user manager keep seeing all of them through the `procview` group.
+
+The account's user manager needs that group to start containers, so a process started through it
+(`systemd-run --user`) sees every account's command lines. The account's login shells do not, and `alfred` cannot
+see the account's processes. Do not pass secrets on a command line.
+
+The accounts are still not fully apart: while a job runs, other users on the host can connect to its published ports
+on loopback, so use test credentials only. There is no disk limit for the account on the shared `/`.
+
+A change to the daemon's config or unit restarts it, which stops its running containers.
+
+Set with it:
+
+- ``node['osl-docker']['rootless']['public_key']`` -- the Jenkins controller's SSH public key for the account.
+- ``node['osl-docker']['rootless']['cpu_quota']`` (`200%`) and ``['memory_max']`` (`16G`) -- cover the agent, daemon
+  and containers together.
+
+Monitoring: a one-minute timer writes `osl_docker_rootless_up` and `osl_docker_rootless_probe_timestamp_seconds` to
+`/var/lib/node_exporter/osl_docker_rootless.prom`. The directory comes from osl-prometheus.
+
+To turn it off, take the Jenkins node offline, set the gate to `false` with an override attribute, let Chef converge,
+then delete any node attribute that turned it on. Removing the cookbook version or pin cleans nothing up. The converge
+expires the account, removes its crontab and ends its processes. The account, its data and the packages stay, and
+`alfred` stays without subordinate ids.
+
 #### osl_dockercompose
 
 Runs a Docker Compose project (`docker compose -p <name>`) from `directory` with the given `config_files`.

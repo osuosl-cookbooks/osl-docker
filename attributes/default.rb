@@ -27,3 +27,15 @@ default['osl-docker']['authz']['enabled'] = false
 default['osl-docker']['authz']['repo_baseurl'] = nil
 # Bind mounts the plugin allows; keep it equal to the plugin's own default so no systemd drop-in is written
 default['osl-docker']['authz']['workspace_root'] = '/home/alfred/jenkins/workspace'
+
+# Rootless dockerd for one extra CI account (osl-docker::rootless), outside the authz plugin; only ibmz_ci reads it
+default['osl-docker']['rootless']['enabled'] = false
+default['osl-docker']['rootless']['user'] = 'strimzi'
+default['osl-docker']['rootless']['uid'] = 10010
+# The Jenkins controller's SSH public key for that account
+default['osl-docker']['rootless']['public_key'] = nil
+default['osl-docker']['rootless']['cpu_quota'] = '200%'
+default['osl-docker']['rootless']['memory_max'] = '16G'
+# Group that still sees every process once /proc has hidepid=2, and who goes in it
+default['osl-docker']['rootless']['hidepid_gid'] = 10011
+default['osl-docker']['rootless']['hidepid_users'] = %w(nrpe nagios polkitd prometheus)

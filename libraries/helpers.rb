@@ -267,6 +267,66 @@ module OslDocker
       def osl_docker_ip_forward_no_drop?
         osl_firewall_nftables? && osl_docker_package_name == 'docker-ce'
       end
+
+      def osl_docker_subids?(path, user)
+        ::File.exist?(path) && ::File.foreach(path).any? { |line| line.start_with?("#{user}:") }
+      end
+
+      def osl_docker_without_subids(path, user)
+        ::File.foreach(path).reject { |line| line.start_with?("#{user}:") }.join
+      end
+
+      # Kernels since 5.8 print hidepid=2 as hidepid=invisible
+      def osl_docker_proc_hidden?(gid)
+        ::File.foreach('/proc/mounts').any? do |line|
+          _, target, _, options = line.split
+          next false unless target == '/proc'
+          options = options.split(',')
+          (options & %w(hidepid=2 hidepid=invisible)).any? && options.include?("gid=#{gid}")
+        end
+      end
+
+      def osl_docker_units(units)
+        units.select { |u| %w(/etc /usr/lib).any? { |d| ::File.exist?("#{d}/systemd/system/#{u}") } }
+      end
+
+      def osl_docker_user_unit_active?(user, unit)
+        shell_out('systemctl', '--user', '-M', "#{user}@", 'is-active', '--quiet', unit).exitstatus == 0
+      end
+
+      # True when chage has set the expiry day, field 8 of shadow, to 0
+      def osl_docker_account_expired?(user)
+        ::File.foreach('/etc/shadow').any? do |line|
+          fields = line.chomp.split(':', -1)
+          fields.first == user && fields[7] == '0'
+        end
+      end
+
+      def osl_docker_logged_in?(user)
+        shell_out('loginctl', 'show-user', user).exitstatus == 0
+      end
+
+      def osl_docker_processes?(user)
+        shell_out('pgrep', '-u', user).exitstatus == 0
+      end
+
+      def osl_docker_wait_for_socket(path, timeout = 30)
+        timeout.times do
+          return if ::File.socket?(path)
+          sleep 1
+        end
+        raise "#{path} did not appear within #{timeout}s"
+      end
+
+      # The mirror, DNS and log limits of the main daemon; published ports stay on loopback on every network
+      def osl_docker_rootless_config(daemon)
+        config = daemon.to_hash.slice('dns', 'log-opts', 'registry-mirrors')
+        config['ip'] = '127.0.0.1'
+        config['default-network-opts'] = {
+          'bridge' => { 'com.docker.network.bridge.host_binding_ipv4' => '127.0.0.1' },
+        }
+        config
+      end
     end
   end
 end

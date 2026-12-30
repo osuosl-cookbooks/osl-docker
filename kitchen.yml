@@ -17,6 +17,13 @@ verifier:
   name: inspec
   inspec_tests:
     - path: test/integration/inspec
+  # Set them all: a suite that leaves one unset inherits an earlier verify's value in the same run
+  inputs:
+    docker_env: ''
+    tls: false
+    client_only: false
+    kernel_ra: false
+    firewall_backend: iptables
 
 suites:
   - name: default
@@ -179,6 +186,48 @@ suites:
     verifier:
       controls:
         - ibmz-ci-reload
+        - selinux
+  # The rootless daemon for a second CI account, beside everything ibmz_ci already proves
+  - name: ibmz_ci_rootless
+    run_list:
+      - recipe[docker_test::ibmz_ci]
+      - recipe[docker_test::rootless]
+      - recipe[osl-docker::ibmz_ci]
+    driver_config:
+      server_name: ibmz_ci_rootless
+    provisioner:
+      multiple_converge: 3
+    excludes:
+      - debian-12
+      - debian-13
+      - ubuntu-24.04
+      - almalinux-8
+    verifier:
+      controls:
+        - default
+        - ibmz-ci
+        - ibmz-ci-authz
+        - ibmz-ci-rootless
+        - selinux
+  # Converges with the rootless daemon, then with the gate off
+  - name: ibmz_ci_rootless_off
+    run_list:
+      - recipe[docker_test::ibmz_ci]
+      - recipe[docker_test::rootless]
+      - recipe[docker_test::rootless_rollback]
+      - recipe[osl-docker::ibmz_ci]
+    driver_config:
+      server_name: ibmz_ci_rootless_off
+    provisioner:
+      multiple_converge: 3
+    excludes:
+      - debian-12
+      - debian-13
+      - ubuntu-24.04
+      - almalinux-8
+    verifier:
+      controls:
+        - ibmz-ci-rootless-off
         - selinux
   - name: workstation
     run_list:

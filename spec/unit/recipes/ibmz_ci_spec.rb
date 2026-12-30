@@ -34,6 +34,9 @@ describe 'osl-docker::ibmz_ci' do
         )
       end
       it { expect(chef_run).to include_recipe('osl-docker::authz') }
+      it { expect(chef_run).to include_recipe('osl-docker::rootless') }
+      it { expect(chef_run).to_not create_user('strimzi') }
+      it { expect(chef_run).to_not enable_mount('/proc') }
       it { expect(chef_run.ruby_block('docker_authz_reload')).to_not notify('systemd_unit[docker.service]') }
       it { expect(chef_run).to_not run_ruby_block('docker_authz_enforced') }
       it 'orders the reload backstop and the enforcement check after docker_service' do
