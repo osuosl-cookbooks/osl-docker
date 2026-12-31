@@ -1,3 +1,5 @@
+userns = input('userns')
+
 control 'ibmz-ci' do
   describe port(2375) do
     it { should_not be_listening }
@@ -34,7 +36,8 @@ control 'ibmz-ci' do
 
   describe command('docker volume inspect ccache') do
     its('exit_status') { should eq 0 }
-    its('stdout') { should match(%r{"Mountpoint": "/var/lib/docker/volumes/ccache/_data"}) }
+    root = userns ? '/var/lib/docker/1000000.1000000' : '/var/lib/docker'
+    its('stdout') { should match(%r{"Mountpoint": "#{root}/volumes/ccache/_data"}) }
     its('stdout') { should match(/"Name": "ccache"/) }
     its('stdout') { should match(/"Labels": {\n.*"preserve": "true"/) }
   end
@@ -108,7 +111,7 @@ control 'ibmz-ci-authz' do
     end
   end
 
-  describe command(%q(curl -s -o /dev/null -w '%{http_code}' --unix-socket /var/run/docker.sock -X POST -H 'Content-Type: application/json' -d '{"Image":"hello-world","User":"10000","HostConfig":{"Privileged":true}}' http://localhost/v1.45/containers/create)) do
+  describe command(%q(curl -s -o /dev/null -w '%{http_code}' --unix-socket /var/run/docker.sock -X POST -H 'Content-Type: application/json' -d '{"Image":"hello-world","User":"10000:10000","HostConfig":{"Privileged":true}}' http://localhost/v1.45/containers/create)) do
     its('stdout') { should eq '403' }
   end
 
@@ -165,7 +168,7 @@ control 'ibmz-ci-reload' do
     its('stdout') { should match(/authorization denied by plugin osl-authz/) }
   end
 
-  describe command(%q(curl -s -o /dev/null -w '%{http_code}' --unix-socket /var/run/docker.sock -X POST -H 'Content-Type: application/json' -d '{"Image":"hello-world","User":"10000","HostConfig":{"Privileged":true}}' http://localhost/v1.45/containers/create)) do
+  describe command(%q(curl -s -o /dev/null -w '%{http_code}' --unix-socket /var/run/docker.sock -X POST -H 'Content-Type: application/json' -d '{"Image":"hello-world","User":"10000:10000","HostConfig":{"Privileged":true}}' http://localhost/v1.45/containers/create)) do
     its('stdout') { should eq '403' }
   end
 
@@ -308,6 +311,23 @@ control 'ibmz-ci-rootless' do
   describe file('/var/lib/node_exporter/osl_docker_rootless.prom') do
     its('content') { should match(/^osl_docker_rootless_up 1$/) }
   end
+
+  # The userns refusal counts only root's shims when containerd is stopped, so a rootless container's must not be one
+  describe command("#{docker} run -d --name inspec_shim alpine sleep 60") do
+    its('exit_status') { should eq 0 }
+  end
+
+  describe command('pgrep -u strimzi -af containerd-shim') do
+    its('stdout') { should match(/ -namespace moby/) }
+  end
+
+  describe command('pgrep -u 0 -af containerd-shim') do
+    its('stdout') { should_not match(/ -namespace moby/) }
+  end
+
+  describe command("#{docker} rm -f inspec_shim") do
+    its('exit_status') { should eq 0 }
+  end
 end
 
 control 'ibmz-ci-rootless-off' do
@@ -384,5 +404,109 @@ control 'ibmz-ci-rootless-off' do
 
   describe file('/etc/subuid') do
     its('content') { should_not match(/^alfred:/) }
+  end
+end
+
+control 'ibmz-ci-userns' do
+  describe json('/etc/docker/daemon.json') do
+    its('userns-remap') { should eq 'dockremap' }
+  end
+
+  describe command('docker info -f "{{.DockerRootDir}}"') do
+    its('stdout') { should eq "/var/lib/docker/1000000.1000000\n" }
+  end
+
+  # Container root is an unused host id, and alfred keeps its own
+  uid_map = /\A\s*0\s+1000000\s+10000\s+10000\s+10000\s+1\s+10001\s+1010001\s+55535\s*\z/
+  run = 'docker run --rm -u 10000:10000 alpine cat /proc/self/uid_map'
+
+  describe command("su -s /bin/sh -c '#{run}' alfred") do
+    its('stdout') { should match(uid_map) }
+  end
+
+  # The Jenkins shape: what a job writes in the workspace, alfred can read and delete
+  job = '/home/alfred/jenkins/workspace/userns'
+  write = "docker run --rm -u 10000:10000 -v #{job}:#{job}:rw,z alpine sh -c \"echo hello > #{job}/f\""
+
+  describe command("install -d -o alfred -g alfred #{job}") do
+    its('exit_status') { should eq 0 }
+  end
+
+  describe command("su -s /bin/sh -c '#{write}' alfred") do
+    its('exit_status') { should eq 0 }
+  end
+
+  describe file("#{job}/f") do
+    its('uid') { should eq 10000 }
+  end
+
+  describe command("su -s /bin/sh -c 'cat #{job}/f && rm #{job}/f' alfred") do
+    its('stdout') { should eq "hello\n" }
+  end
+
+  # An empty volume takes the image directory's owner and mode, so a job can write it under remap
+  ccache = 'docker run --rm -u 10000:10000 -v ccache:/var/tmp alpine touch /var/tmp/f'
+
+  describe command("su -s /bin/sh -c '#{ccache}' alfred") do
+    its('exit_status') { should eq 0 }
+  end
+
+  # A job can still use setuid: su waits for a password with effective uid 0 inside the container
+  setuid = "docker run --rm -u 10000:10000 almalinux:9 sh -c '(sleep 4 | su root -c id >/dev/null 2>&1) & " \
+           "sleep 2; grep -h ^Uid /proc/[0-9]*/status'"
+
+  describe command("su -s /bin/sh -c \"#{setuid}\" alfred") do
+    its('stdout') { should match(/^Uid:\s+10000\s+0\s+0\s+0$/) }
+  end
+
+  # useradd re-sorts the id files; dockerd puts its own lines back before it starts
+  describe command("sh -c 'userdel -r userns_sort_probe 2>/dev/null; useradd userns_sort_probe'") do
+    its('exit_status') { should eq 0 }
+  end
+
+  describe command('/usr/local/sbin/osl-docker-userns-subids --remap-user=dockremap --passthrough-user=alfred ' \
+                   '--base=1000000 --check') do
+    its('exit_status') { should eq 1 }
+  end
+
+  describe command('env systemctl restart docker') do
+    its('exit_status') { should eq 0 }
+  end
+
+  %w(/etc/subuid /etc/subgid).each do |f|
+    describe command("grep ^dockremap: #{f}") do
+      its('stdout') { should eq "dockremap:1000000:10000\ndockremap:10000:1\ndockremap:1010001:55535\n" }
+    end
+  end
+
+  describe command("su -s /bin/sh -c '#{run}' alfred") do
+    its('stdout') { should match(uid_map) }
+  end
+end
+
+control 'ibmz-ci-userns-upgrade' do
+  # A container that ran before the change got the converge's refusal
+  describe file('/var/lib/docker_test_userns_busy') do
+    its('content') { should match(/containerd namespace moby, so userns-remap cannot change/) }
+  end
+end
+
+control 'ibmz-ci-userns-off' do
+  describe file('/var/lib/docker_test_userns_busy') do
+    its('content') { should match(/containerd namespace moby-1000000\.1000000, so userns-remap cannot change/) }
+  end
+
+  describe json('/etc/docker/daemon.json') do
+    its('userns-remap') { should be_nil }
+  end
+
+  describe command('docker info -f "{{.DockerRootDir}}"') do
+    its('stdout') { should eq "/var/lib/docker\n" }
+  end
+
+  %w(/etc/systemd/system/docker.service.d/userns.conf /usr/local/sbin/osl-docker-userns-subids).each do |f|
+    describe file(f) do
+      it { should_not exist }
+    end
   end
 end

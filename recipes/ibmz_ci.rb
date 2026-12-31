@@ -20,7 +20,24 @@ node.default['osl-docker']['prune']['volume_filter'] = %w(label!=preserve=true)
 node.default['osl-docker']['authz']['enabled'] = true
 
 include_recipe 'osl-docker::authz'
+include_recipe 'osl-docker::userns_remap'
 include_recipe 'osl-docker::default'
+
+# A userns-remap change needs a restart before anything below talks to dockerd. Asking the running daemon also
+# repairs a run that wrote daemon.json and then died.
+ruby_block 'docker_userns_restart' do
+  block do
+    osl_docker_assert_drained('; daemon.json already holds the change, so any later dockerd restart applies it')
+    node.run_state['osl_docker_daemon_plan'][:restart] = false if node.run_state['osl_docker_daemon_plan']
+  end
+  only_if { node.run_state.dig('osl_docker_daemon_plan', :userns) || osl_docker_userns_mismatch? }
+  notifies :restart, 'docker_service[default]', :immediately
+end
+
+ruby_block 'docker_userns_enforced' do
+  block { raise "dockerd does not run from #{osl_docker_userns_root}, so userns-remap is not as configured" }
+  only_if { osl_docker_userns_mismatch? }
+end
 
 # The daemon only listens on the unix socket, so no source may reach 2375/2376
 edit_resource!(:osl_firewall_docker, 'osl-docker') do
@@ -62,3 +79,10 @@ end
 
 # Last, so that nothing the rootless account does can stop the checks above
 include_recipe 'osl-docker::rootless'
+
+# useradd re-sorts /etc/subuid and subgid, so the account rootless creates moves the remap user's lines
+execute 'order docker userns ids after rootless' do
+  command lazy { osl_docker_userns_command }
+  only_if { node['osl-docker']['userns_remap']['enabled'] }
+  not_if { osl_docker_userns_ordered? }
+end

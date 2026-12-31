@@ -39,3 +39,9 @@ default['osl-docker']['rootless']['memory_max'] = '16G'
 # Group that still sees every process once /proc has hidepid=2, and who goes in it
 default['osl-docker']['rootless']['hidepid_gid'] = 10011
 default['osl-docker']['rootless']['hidepid_users'] = %w(nrpe nagios polkitd prometheus)
+
+# userns-remap for the ibmz_ci dockerd (osl-docker::userns_remap): container root becomes uid `base`, and the
+# Jenkins account alfred keeps its own uid
+default['osl-docker']['userns_remap']['enabled'] = false
+default['osl-docker']['userns_remap']['user'] = 'dockremap'
+default['osl-docker']['userns_remap']['base'] = 1_000_000

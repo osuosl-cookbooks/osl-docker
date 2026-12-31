@@ -499,12 +499,81 @@ RSpec.describe OslDocker::Cookbook::Helpers do
     end
   end
 
+  describe '#osl_docker_busy_namespaces' do
+    def result(stdout, exitstatus = 0)
+      double(stdout: stdout, exitstatus: exitstatus)
+    end
+
+    context 'containerd answers' do
+      before do
+        allow(subject).to receive(:shell_out).with('ctr', 'namespaces', 'ls', '-q')
+                                             .and_return(result("moby\nmoby-1000000.1000000\nplugins.moby\nk8s.io\n"))
+        allow(subject).to receive(:shell_out!).with('ctr', '-n', 'moby', 'tasks', 'ls', '-q').and_return(result("abc\n"))
+        allow(subject).to receive(:shell_out!).with('ctr', '-n', 'moby-1000000.1000000', 'tasks', 'ls', '-q')
+                                              .and_return(result(''))
+      end
+
+      it { expect(subject.osl_docker_busy_namespaces('moby-1000000.1000000')).to eq ['moby'] }
+      it { expect(subject.osl_docker_busy_namespaces('moby')).to eq [] }
+    end
+
+    context 'containerd is stopped' do
+      let(:shims) do
+        "10 /usr/bin/containerd-shim-runc-v2 -namespace moby -id a\n" \
+          "11 /usr/bin/containerd-shim-runc-v2 -namespace moby-1000000.1000000 -id b\n"
+      end
+
+      before do
+        allow(subject).to receive(:shell_out).with('ctr', 'namespaces', 'ls', '-q').and_return(result('', 1))
+        # -u 0 leaves out the shims of rootless daemons
+        allow(subject).to receive(:shell_out).with('pgrep', '-u', '0', '-af', 'containerd-shim')
+                                             .and_return(result(shims))
+      end
+
+      it { expect(subject.osl_docker_busy_namespaces('moby')).to eq ['moby-1000000.1000000'] }
+    end
+
+    it 'finds nothing before containerd is installed' do
+      allow(subject).to receive(:shell_out).and_raise(Errno::ENOENT)
+      expect(subject.osl_docker_busy_namespaces('moby')).to eq []
+    end
+  end
+
+  describe '#osl_docker_userns_mismatch?' do
+    let(:remap) { { 'enabled' => true, 'base' => 1_000_000 } }
+
+    before do
+      allow(subject).to receive(:node).and_return('osl-docker' => { 'userns_remap' => remap, 'daemon' => {} })
+    end
+
+    {
+      "/var/lib/docker/1000000.1000000\n" => false,
+      "/var/lib/docker\n" => true,
+    }.each do |root, mismatch|
+      it do
+        allow(subject).to receive(:shell_out).and_return(double(stdout: root, exitstatus: 0))
+        expect(subject.osl_docker_userns_mismatch?).to be mismatch
+      end
+    end
+
+    it 'is false when dockerd does not answer' do
+      allow(subject).to receive(:shell_out).and_return(double(stdout: '', exitstatus: 1))
+      expect(subject.osl_docker_userns_mismatch?).to be false
+    end
+  end
+
   describe '#osl_docker_daemon_json_plan' do
     let(:base) { { 'experimental' => true, 'dns' => %w(1.1.1.1) } }
     let(:authz) { base.merge('authorization-plugins' => %w(osl-authz)) }
 
     it 'restarts when the file did not exist' do
       expect(subject.osl_docker_daemon_json_plan(nil, JSON.generate(base))).to eq(restart: true, reload: false, authz: false)
+    end
+
+    it 'marks a userns-remap change, which needs a restart' do
+      remapped = base.merge('userns-remap' => 'dockremap')
+      expect(subject.osl_docker_daemon_json_plan(JSON.generate(base), JSON.generate(remapped))).to \
+        eq(restart: true, reload: false, authz: false, userns: true)
     end
 
     it 'does nothing for an identical config' do
