@@ -1,8 +1,6 @@
 name: osl-docker
 version: 1.0.0
 depends:
-  - name: inspec-docker-resources
-    gem: inspec-docker-resources
 inputs:
   - name: docker_env
     value: ''
