@@ -3,6 +3,10 @@ osl-docker CHANGELOG
 This file is used to list changes made in each version of the
 osl-docker cookbook.
 
+5.5.0 (2026-12-31)
+------------------
+- Add user namespace remapping to ibmz_ci's dockerd
+
 5.4.0 (2026-12-30)
 ------------------
 - Add a rootless dockerd for the Strimzi s390x CI
